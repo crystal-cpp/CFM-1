@@ -951,12 +951,10 @@ func _update_skip_button() -> void:
 	_skip_button.text = "Skip (%d)" % tokens
 	_skip_button.disabled = not match_engine.can_skip_match()
 
-func show_toast(message: String, duration: float = 2.5) -> void:
-	if not _toast_label or is_tactical_screen_open():
-		return
-	_toast_label.text = message
-	_toast_label.visible = true
-	_toast_timer.start(duration)
+func show_toast(_message: String, _duration: float = 2.5) -> void:
+	if _toast_label:
+		_toast_label.visible = false
+	return
 
 func hide_fulltime_summary() -> void:
 	_manual_paused = false
@@ -978,12 +976,8 @@ func _on_toast_timeout() -> void:
 func _on_minute_changed(_minute: int) -> void:
 	refresh_all()
 
-func _on_chance_state_changed(new_state: int, _ctrl_idx: int) -> void:
+func _on_chance_state_changed(_new_state: int, _ctrl_idx: int) -> void:
 	refresh_all()
-	if new_state == _user_attack_chance():
-		show_toast("ATTACK CHANCE", 3.0)
-	elif new_state == _user_defend_chance():
-		show_toast("DEFEND CHANCE", 3.0)
 
 func _on_goal_scored(home: int, away: int, is_home: bool) -> void:
 	refresh_all()

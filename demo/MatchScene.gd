@@ -518,9 +518,6 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 			hud.hide_fulltime_summary()
 		if hud.has_method("refresh_all"):
 			hud.refresh_all()
-		if hud.has_method("show_toast"):
-			hud.show_toast("", 2.0)
-
 
 func _on_post_match_continue(_summary: Dictionary) -> void:
 	active_match_context.clear()
@@ -541,10 +538,7 @@ func _request_skip_match() -> void:
 		match_engine.skip_match()
 		_match_was_skipped = true
 	else:
-		var played: int = match_engine.get_manual_matches_played()
-		var remaining: int = 5 - (played % 5)
-		if hud and hud.has_method("show_toast"):
-			hud.show_toast("" % remaining, 3.0)
+		pass
 
 func _request_next_match() -> void:
 	if not is_instance_valid(match_engine) or match_engine.is_match_active():
@@ -577,7 +571,6 @@ func _request_next_match() -> void:
 			match_pitch.reset_for_new_match()
 	if hud and hud.has_method("hide_fulltime_summary"):
 		hud.hide_fulltime_summary()
-		hud.show_toast("KICK OFF! New Match Started", 2.0)
 
 func _on_chance_state_changed(new_state: int, _ctrl_idx: int) -> void:
 	if new_state == 0:
