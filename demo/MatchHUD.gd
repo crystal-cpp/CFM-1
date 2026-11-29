@@ -41,8 +41,6 @@ var _bottom_bar: PanelContainer
 var _tactic_button: Button
 var _skip_button: Button
 var _commentary_label: Label
-var _toast_label: Label
-var _toast_timer: Timer
 
 var _tactical_screen: TacticalScreen
 
@@ -90,11 +88,6 @@ func _ready() -> void:
 
 	_build_ui()
 	_sync_right_panel_geometry()
-
-	_toast_timer = Timer.new()
-	_toast_timer.one_shot = true
-	_toast_timer.timeout.connect(_on_toast_timeout)
-	add_child(_toast_timer)
 
 	match_engine = _resolve_match_engine()
 	if not is_instance_valid(match_engine):
@@ -542,20 +535,6 @@ func _build_ui() -> void:
 	_tactic_button.pressed.connect(open_tactical_screen)
 	bot_hbox.add_child(_tactic_button)
 
-	# 4. FLOATING NOTIFICATION TOAST
-	_toast_label = Label.new()
-	_toast_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_toast_label.offset_top = -124.0
-	_toast_label.offset_bottom = -92.0
-	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_toast_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.42))
-	_toast_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_toast_label.add_theme_constant_override("outline_size", 4)
-	_toast_label.add_theme_font_size_override("font_size", 16)
-	_toast_label.visible = false
-	add_child(_toast_label)
-
 	# 5. POST-GOAL KICKOFF RESUME OVERLAY (Click anywhere to resume)
 	_kickoff_overlay = Control.new()
 	_kickoff_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -784,9 +763,6 @@ func open_tactical_screen() -> void:
 		_bottom_bar.visible = false
 	if _right_panel:
 		_right_panel.visible = false
-	if _toast_label:
-		_toast_label.visible = false
-
 	if _tactical_screen.has_method("sync_squad_from_engine"):
 		_tactical_screen.sync_squad_from_engine(match_engine)
 	_tactical_screen.open_tactics()
@@ -951,9 +927,9 @@ func _update_skip_button() -> void:
 	_skip_button.text = "Skip (%d)" % tokens
 	_skip_button.disabled = not match_engine.can_skip_match()
 
+# Toast UI was removed to keep the bottom edge of the pitch clear.
+# Keep this no-op wrapper so existing match-event callers remain compatible.
 func show_toast(_message: String, _duration: float = 2.5) -> void:
-	if _toast_label:
-		_toast_label.visible = false
 	return
 
 func hide_fulltime_summary() -> void:
@@ -968,10 +944,6 @@ func hide_fulltime_summary() -> void:
 	if _commentary_label:
 		_commentary_label.text = ""
 	refresh_all()
-
-func _on_toast_timeout() -> void:
-	if _toast_label:
-		_toast_label.visible = false
 
 func _on_minute_changed(_minute: int) -> void:
 	refresh_all()
