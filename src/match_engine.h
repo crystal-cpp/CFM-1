@@ -401,6 +401,7 @@ private:
     void _evaluate_foul_and_discipline(int p_defender_idx, int p_attacker_idx, float p_challenge_force, float p_from_behind, bool p_is_slide);
     bool _is_last_defender_dogso(const SimPlayer& p_defender, const SimPlayer& p_attacker) const;
     bool _try_apply_tackle_injury(SimPlayer& p_attacker, float p_challenge_force, bool p_is_slide);
+    float _compute_offside_line_x(bool p_attacking_home) const;
     bool _evaluate_pass_offside(int p_passer_idx, int p_receiver_idx) const;
     int _find_offside_active_involvement(bool p_attacking_is_home) const;
     void _snapshot_pass_offside_flags(int p_passer_idx);

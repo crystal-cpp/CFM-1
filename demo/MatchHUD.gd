@@ -63,6 +63,9 @@ var _manual_paused: bool = false
 var _home_club_name: String = "HOME FC"
 var _away_club_name: String = "AWAY FC"
 
+var _base_sim_speed: float = 1.0
+var _temporary_tempo_factor: float = 1.0
+
 func _is_user_home() -> bool:
 	return match_engine.is_user_home() if (is_instance_valid(match_engine) and match_engine.has_method("is_user_home")) else true
 
@@ -135,6 +138,9 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_set_sim_speed(1.0)
+	_base_sim_speed = 1.0
+	_temporary_tempo_factor = 1.0
+	Engine.time_scale = 1.0
 	if not is_instance_valid(match_engine):
 		return
 	if match_engine.minute_changed.is_connected(_on_minute_changed):
@@ -153,6 +159,7 @@ func _exit_tree() -> void:
 		match_engine.squad_updated.disconnect(_on_squad_updated)
 	if match_engine.has_signal("restart_state_changed") and match_engine.restart_state_changed.is_connected(on_restart_state_changed):
 		match_engine.restart_state_changed.disconnect(on_restart_state_changed)
+
 
 func on_restart_state_changed(restart_type: int, is_home_team: bool, _spot: Vector2 = Vector2.ZERO) -> void:
 	_active_restart_type = restart_type
@@ -824,12 +831,15 @@ func is_manual_pause_active() -> bool:
 func _on_pause_btn_pressed() -> void:
 	if not is_instance_valid(match_engine) or not match_engine.is_match_active() or is_tactical_screen_open() or match_engine.is_waiting_for_kickoff_resume():
 		return
-	_manual_paused = not match_engine.is_match_paused()
-	match_engine.pause_match(_manual_paused)
+	var pitch_node: Node = _get_match_pitch()
+	var keep_decision_paused: bool = pitch_node != null and pitch_node.has_method("is_attack_decision_paused") and bool(pitch_node.is_attack_decision_paused())
+	_manual_paused = not _manual_paused
+	match_engine.pause_match(_manual_paused or keep_decision_paused)
 	refresh_all()
 
 func _set_sim_speed(scale: float) -> void:
-	Engine.time_scale = scale
+	_base_sim_speed = maxf(0.1, scale)
+	_apply_effective_time_scale()
 	var pairs: Array = [[_speed_1x_btn, 1.0], [_speed_2x_btn, 2.0], [_speed_4x_btn, 4.0]]
 	for pair in pairs:
 		var btn: Button = pair[0]
@@ -845,6 +855,15 @@ func _set_sim_speed(scale: float) -> void:
 			)
 			if active:
 				btn.add_theme_color_override("font_disabled_color", Color(0.35, 1.0, 0.70))
+	refresh_all()
+
+func set_temporary_tempo_factor(factor: float) -> void:
+	_temporary_tempo_factor = clampf(factor, 0.1, 2.0)
+	_apply_effective_time_scale()
+
+
+func _apply_effective_time_scale() -> void:
+	Engine.time_scale = maxf(0.1, _base_sim_speed * _temporary_tempo_factor)
 
 func refresh_all() -> void:
 	if not is_instance_valid(match_engine):
@@ -923,6 +942,8 @@ func refresh_all() -> void:
 	_update_skip_button()
 	_update_chance_controls()
 
+
+
 func _update_skip_button() -> void:
 	if not is_instance_valid(match_engine) or not _skip_button:
 		return
@@ -970,16 +991,19 @@ func _on_goal_scored(home: int, away: int, is_home: bool) -> void:
 	show_toast("GOAL! %s SCORES (%d : %d)" % [scorer_side, home, away], 3.0)
 
 func _on_goal_kickoff_ready(kickoff_team: int, prompt_text: String) -> void:
+	var pitch_node: Node = _get_match_pitch()
+	if pitch_node != null and pitch_node.has_method("is_waiting_for_kickoff_or_resume"):
+		if _kickoff_overlay:
+			_kickoff_overlay.visible = false
+		refresh_all()
+		return
+
 	var team_name: String = _home_club_name if kickoff_team == 0 else _away_club_name
 	var team_tag: String = "%s KICKOFF" % team_name
 	if _kickoff_label:
 		_kickoff_label.text = "%s\n%s" % [team_tag, prompt_text]
 	if _kickoff_overlay:
 		_kickoff_overlay.visible = true
-	var cam := _get_camera_2d()
-	if cam and is_instance_valid(match_engine):
-		cam.position = match_engine.get_field_size() * 0.5
-		cam.zoom = Vector2.ONE
 	refresh_all()
 
 func _on_goal_kickoff_resumed(_kickoff_team: int) -> void:

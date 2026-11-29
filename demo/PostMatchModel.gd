@@ -170,18 +170,43 @@ func show_report(summary: Dictionary) -> void:
 	for child: Node in _fitness_list.get_children():
 		child.queue_free()
 
-	for item: Dictionary in summary.get("stamina_report", []):
-		var after_stam: float = float(item.get("after", 100.0))
+	
+	# Populate Stamina Drain Report
+	for child: Node in _fitness_list.get_children():
+		child.queue_free()
+
+	var stamina_report: Array = summary.get("stamina_report", [])
+
+	for i in range(stamina_report.size()):
+		var item: Variant = stamina_report[i]
 		var lbl := Label.new()
-		lbl.text = "[%s] %s: %d%% -> %d%%" % [
-			item.get("position", "CM"),
-			item.get("name", "Player"),
-			int(round(float(item.get("before", 100.0)))),
-			int(round(after_stam))
-		]
+
+		if item is Dictionary:
+			var after_stam: float = float(item.get("after", 100.0))
+			lbl.text = "[%s] %s: %d%% -> %d%%" % [
+				item.get("position", "CM"),
+				item.get("name", "Player"),
+				int(round(float(item.get("before", 100.0)))),
+				int(round(after_stam))
+			]
+			lbl.add_theme_color_override(
+				"font_color",
+				Color(0.45, 0.94, 0.62) if after_stam >= 65.0 else Color(1.0, 0.72, 0.35)
+			)
+		else:
+			var after_stam: float = float(item)
+			lbl.text = "Player %d: %d%% remaining" % [
+				i + 1,
+				int(round(after_stam))
+			]
+			lbl.add_theme_color_override(
+				"font_color",
+				Color(0.45, 0.94, 0.62) if after_stam >= 65.0 else Color(1.0, 0.72, 0.35)
+			)
+
 		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", Color(0.45, 0.94, 0.62) if after_stam >= 65.0 else Color(1.0, 0.72, 0.35))
 		_fitness_list.add_child(lbl)
+
 
 	# Populate Medical Report
 	for child: Node in _injury_list.get_children():

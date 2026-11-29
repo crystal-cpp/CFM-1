@@ -2120,8 +2120,9 @@ bool MatchEngine::command_through_ball(Vector2 p_direction_or_target) {
         float dist_to_space = sim_players[t].position.distance_to(desired_space);
         float alignment = (to_tm / dist_from_passer).dot(aim_dir);
         float forward_bonus = (sim_players[t].position.x - passer.position.x) * atk_dir * 0.35f;
+        float offside_penalty = _evaluate_pass_offside(passer_idx, t) ? 185.0f : 0.0f;
 
-        float score = (alignment * 120.0f) + forward_bonus - (dist_to_space * 0.85f);
+        float score = (alignment * 120.0f) + forward_bonus - (dist_to_space * 0.85f) - offside_penalty;
         if (score > best_runner_score) {
             best_runner_score = score;
             best_runner = t;
@@ -2461,6 +2462,27 @@ void MatchEngine::_trigger_offside(bool p_offending_is_home, int p_offender_idx,
     manual_control_active = false;
     _clear_offside_tracking();
     _begin_restart(RESTART_FREE_KICK, !p_offending_is_home, p_spot, true);
+}
+
+float MatchEngine::_compute_offside_line_x(bool p_attacking_home) const {
+    const float halfway_x = field_size.x * 0.5f;
+    const int opponents_start = p_attacking_home ? 11 : 0;
+    std::vector<float> opponent_x_positions;
+    opponent_x_positions.reserve(11);
+    for (int i = opponents_start; i < opponents_start + 11; i++) {
+        if (!sim_players[i].is_sent_off) {
+            opponent_x_positions.push_back(sim_players[i].position.x);
+        }
+    }
+    if (opponent_x_positions.size() < 2) {
+        return p_attacking_home ? (field_size.x - 48.0f) : 48.0f;
+    }
+    if (p_attacking_home) {
+        std::sort(opponent_x_positions.begin(), opponent_x_positions.end(), std::greater<float>());
+        return std::max(halfway_x, std::max(opponent_x_positions[1], ball_position.x));
+    }
+    std::sort(opponent_x_positions.begin(), opponent_x_positions.end());
+    return std::min(halfway_x, std::min(opponent_x_positions[1], ball_position.x));
 }
 
 bool MatchEngine::_evaluate_pass_offside(int p_passer_idx, int p_receiver_idx) const {
@@ -3527,18 +3549,15 @@ Vector2 MatchEngine::_compute_smart_attacking_run_target(
         : ((user_controlled_index >= team_start && user_controlled_index < team_end) ? user_controlled_index : -1);
     Vector2 carrier_pos = (carrier_idx != -1) ? sim_players[carrier_idx].position : ball_position;
 
-    // Locate the deepest outfield opponent defender
-    float deepest_opp_def_x = is_home ? (field_size.x - 105.0f) : 105.0f;
-    for (int j = opp_outfield_start; j < opp_outfield_end; j++) {
-        if (is_home) {
-            deepest_opp_def_x = std::max(deepest_opp_def_x, sim_players[j].position.x);
-        } else {
-            deepest_opp_def_x = std::min(deepest_opp_def_x, sim_players[j].position.x);
-        }
-    }
+    const float offside_line_x = _compute_offside_line_x(is_home);
+    const float onside_margin = std::clamp(13.5f - (p_player.passing * 0.06f), 5.5f, 11.0f);
+    const float max_onside_x = offside_line_x - (attack_dir * onside_margin);
 
     auto advance_x = [&](float cur_x, float min_target_x) {
         return is_home ? std::max(cur_x, min_target_x) : std::min(cur_x, min_target_x);
+    };
+    auto cap_onside_x = [&](float raw_x) {
+        return is_home ? std::min(raw_x, max_onside_x) : std::max(raw_x, max_onside_x);
     };
 
     float base_x = p_player.anchor.x + attack_dir * ((p_ball_prog * 365.0f) + 145.0f);
@@ -3549,19 +3568,19 @@ Vector2 MatchEngine::_compute_smart_attacking_run_target(
             ? std::clamp(center_y + 52.0f, 95.0f, field_size.y - 95.0f)
             : std::clamp(center_y - 52.0f, 95.0f, field_size.y - 95.0f);
         base_y = (base_y * 0.45f) + (channel_y * 0.55f);
-        base_x = advance_x(base_x, advance_x(carrier_pos.x + attack_dir * 56.0f, deepest_opp_def_x + attack_dir * 26.0f));
+        base_x = cap_onside_x(advance_x(base_x, carrier_pos.x + attack_dir * 52.0f));
     } else if (r == "LW" || r == "RW" || r == "LM" || r == "RM") {
         bool is_top_wing = (p_player.anchor.y < center_y);
         bool ball_on_same_side = ((carrier_pos.y < center_y) == is_top_wing);
         if (!ball_on_same_side) {
             float inside_channel_y = is_top_wing ? (center_y - 76.0f) : (center_y + 76.0f);
             base_y = (base_y * 0.35f) + (inside_channel_y * 0.65f);
-            base_x = advance_x(base_x, advance_x(carrier_pos.x + attack_dir * 64.0f, deepest_opp_def_x + attack_dir * 22.0f));
+            base_x = cap_onside_x(advance_x(base_x, carrier_pos.x + attack_dir * 58.0f));
         } else {
             float wide_y = is_top_wing ? std::max(54.0f, p_widened_anchor_y - 18.0f)
                                        : std::min(field_size.y - 54.0f, p_widened_anchor_y + 18.0f);
             base_y = wide_y;
-            base_x = advance_x(base_x, carrier_pos.x + attack_dir * 48.0f);
+            base_x = cap_onside_x(advance_x(base_x, carrier_pos.x + attack_dir * 44.0f));
         }
     } else if (r == "CAM" || r == "CM") {
         float pocket_y = center_y - (ball_center_offset_y * 0.45f);
@@ -3594,6 +3613,15 @@ Vector2 MatchEngine::_compute_smart_attacking_run_target(
                 }
             }
         }
+    }
+
+    const bool currently_offside = is_home
+        ? (p_player.position.x > offside_line_x + 1.0f)
+        : (p_player.position.x < offside_line_x - 1.0f);
+    if (currently_offside) {
+        candidate.x = offside_line_x - (attack_dir * (onside_margin + 4.0f));
+    } else {
+        candidate.x = cap_onside_x(candidate.x);
     }
 
     candidate.x = std::clamp(candidate.x, is_home ? 60.0f : 38.0f, is_home ? (field_size.x - 38.0f) : (field_size.x - 60.0f));
@@ -3732,6 +3760,19 @@ Vector2 MatchEngine::_compute_tactical_target(
         }
 
         float target_x = p_player.anchor.x + (attack_dir * push_x);
+        const float offside_line_x = _compute_offside_line_x(is_home);
+        const float onside_buffer = std::clamp(12.5f - (p_player.passing * 0.05f), 5.5f, 10.0f);
+        const bool already_offside = is_home
+            ? (p_player.position.x > offside_line_x + 1.0f)
+            : (p_player.position.x < offside_line_x - 1.0f);
+
+        if (already_offside) {
+            target_x = offside_line_x - (attack_dir * (onside_buffer + 4.0f));
+        } else {
+            const float onside_cap = offside_line_x - (attack_dir * onside_buffer);
+            target_x = is_home ? std::min(target_x, onside_cap) : std::max(target_x, onside_cap);
+        }
+
         float max_adv_x = is_home ? (field_size.x - 48.0f) : 48.0f;
         target_x = is_home ? std::min(target_x, max_adv_x) : std::max(target_x, max_adv_x);
 
@@ -4318,8 +4359,13 @@ void MatchEngine::_evaluate_carrier_action(int p_carrier_idx) {
     bool best_is_through = false;
 
     for (int t = team_start; t < team_start + 11; t++) {
-        if (t == p_carrier_idx) continue;
+        if (t == p_carrier_idx || sim_players[t].is_sent_off) continue;
         if (sim_players[t].role == "GK" && dist_to_goal < field_size.x * 0.55f) continue;
+
+        const bool receiver_offside = _evaluate_pass_offside(p_carrier_idx, t);
+        if (receiver_offside && (carrier.passing >= 62 || nearest_opp_dist >= 22.0f)) {
+            continue;
+        }
 
         Vector2 pass_vec = sim_players[t].position - carrier.position;
         float pass_dist = pass_vec.length();
@@ -4358,6 +4404,7 @@ void MatchEngine::_evaluate_carrier_action(int p_carrier_idx) {
                     + (min_lane_clearance * 0.90f)
                     - (std::abs(pass_dist - ideal_dist) * 0.25f)
                     + (is_through ? 45.0f : 0.0f)
+                    - (receiver_offside ? 135.0f : 0.0f)
                     + static_cast<float>(UtilityFunctions::randf_range(-18.0, 18.0));
 
         if (score > best_pass_score) {
