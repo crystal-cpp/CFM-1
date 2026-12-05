@@ -565,7 +565,9 @@ func _request_next_match() -> void:
 	if is_instance_valid(match_pitch):
 		if match_pitch.has_method("set_team_names"):
 			match_pitch.set_team_names(match_engine.get_home_club_name(), match_engine.get_away_club_name())
-		if match_pitch.has_method("set_match_lineups"):
+		if match_pitch.has_method("set_match_player_names") and match_engine.has_method("get_player_names"):
+			match_pitch.call("set_match_player_names", match_engine.call("get_player_names"))
+		elif match_pitch.has_method("set_match_lineups"):
 			match_pitch.set_match_lineups([], [])
 		if match_pitch.has_method("reset_for_new_match"):
 			match_pitch.reset_for_new_match()
