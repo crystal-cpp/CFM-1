@@ -154,6 +154,14 @@ func set_match_lineups(home_lineup: Array, away_lineup: Array) -> void:
 		_pitch_canvas.queue_redraw()
 
 
+func set_match_player_names(player_names: PackedStringArray) -> void:
+	_player_display_names.resize(22)
+	for i in range(22):
+		_player_display_names[i] = _extract_short_surname(String(player_names[i])) if i < player_names.size() else ""
+	if is_instance_valid(_pitch_canvas):
+		_pitch_canvas.queue_redraw()
+
+
 func refresh_player_names() -> void:
 	if is_instance_valid(_pitch_canvas):
 		_pitch_canvas.queue_redraw()
