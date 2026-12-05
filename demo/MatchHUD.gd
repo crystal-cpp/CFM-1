@@ -313,7 +313,7 @@ func _build_ui() -> void:
 
 	_minute_label = Label.new()
 	_minute_label.text = "00'"
-	_minute_label.custom_minimum_size = Vector2(44, 0)
+	_minute_label.custom_minimum_size = Vector2(58, 0)
 	_minute_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_minute_label.add_theme_color_override("font_color", Color(0.12, 0.90, 0.55))
 	_minute_label.add_theme_font_size_override("font_size", 16)
@@ -850,12 +850,25 @@ func refresh_all() -> void:
 	_home_info_label.text = "%s  %s · OVR %d" % [_home_club_name, match_engine.get_home_formation(), match_engine.get_home_team_ovr()]
 	_away_info_label.text = "%s · OVR %d  %s" % [match_engine.get_away_formation(), match_engine.get_away_team_ovr(), _away_club_name]
 	_score_label.text = "%d  :  %d" % [match_engine.get_home_score(), match_engine.get_away_score()]
-	_minute_label.text = "%02d'" % match_engine.get_current_minute()
+	var cur_min: int = match_engine.get_current_minute()
+	var added_min: int = int(match_engine.call("get_added_minute")) if match_engine.has_method("get_added_minute") else 0
+	var half_period: int = int(match_engine.call("get_half_period")) if match_engine.has_method("get_half_period") else (1 if cur_min < 45 else 2)
+	if added_min > 0:
+		_minute_label.text = "%02d+%d'" % [cur_min, added_min]
+	else:
+		_minute_label.text = "%02d'" % cur_min
 
 	var c_state: int = match_engine.get_chance_state()
 	var restart_type: int = int(match_engine.call("get_restart_state")) if match_engine.has_method("get_restart_state") else _active_restart_type
 	if match_engine.is_waiting_for_kickoff_resume():
-		_status_pill.text = "HALF TIME" if match_engine.get_current_minute() == 45 else "KICKOFF"
+		if half_period == 2 and cur_min == 45:
+			_status_pill.text = "HALF TIME"
+		elif half_period == 3 and cur_min == 90:
+			_status_pill.text = "EXTRA TIME"
+		elif half_period == 4 and cur_min == 105:
+			_status_pill.text = "ET HALF TIME"
+		else:
+			_status_pill.text = "KICKOFF"
 		_status_pill.add_theme_color_override("font_color", Color(0.20, 0.95, 0.55))
 	elif is_tactical_screen_open() or _manual_paused or match_engine.is_match_paused():
 		_status_pill.text = "PAUSED"
@@ -870,7 +883,14 @@ func refresh_all() -> void:
 		_status_pill.text = "DEFEND CHANCE"
 		_status_pill.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35))
 	else:
-		_status_pill.text = "1ST HALF" if match_engine.get_current_minute() < 45 else "2ND HALF"
+		if half_period == 1:
+			_status_pill.text = "1ST HALF"
+		elif half_period == 2:
+			_status_pill.text = "2ND HALF"
+		elif half_period == 3:
+			_status_pill.text = "ET 1ST HALF"
+		else:
+			_status_pill.text = "ET 2ND HALF"
 		_status_pill.add_theme_color_override("font_color", Color(0.75, 0.84, 0.95))
 
 	var any_paused: bool = is_tactical_screen_open() or _manual_paused or match_engine.is_match_paused()

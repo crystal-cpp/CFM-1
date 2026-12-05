@@ -89,6 +89,11 @@ struct FixtureRecord {
 	int32_t away_goals = -1;
 	bool played = false;
 	bool is_friendly = false;      // Friendlies do not award league standings points
+	bool is_knockout = false;      // Eligible for Extra Time & Penalty Shootout if level after 90'
+	bool went_to_extra_time = false;
+	bool went_to_penalties = false;
+	int32_t home_penalty_score = 0;
+	int32_t away_penalty_score = 0;
 	std::string stadium;
 	int32_t attendance = 0;
 	std::string match_importance = "STANDARD"; // "FRIENDLY", "STANDARD", "RIVALRY_DERBY", "TOP_CLASH", "TITLE_DECIDER", "CUP_FINAL"

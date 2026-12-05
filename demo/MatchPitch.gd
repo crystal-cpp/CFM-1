@@ -375,6 +375,7 @@ func reset_for_new_match() -> void:
 	_open_play_chance_timer = 0.0
 	_last_known_chance_state = match_engine.get_chance_state() if is_instance_valid(match_engine) else 0
 	_waiting_for_goal_resume = false
+	_target_marker_label = ""
 	_restore_hidden_hud_nodes()
 	_set_tempo_factor(1.0)
 
@@ -1495,8 +1496,9 @@ func _draw_pitch_scene() -> void:
 		else:
 			fill_col = home_kit_primary_color if is_home else away_kit_primary_color
 
+		var show_ctrl_ring: bool = (chance_state == user_atk or chance_state == user_def or (match_engine.has_method("is_manual_control_active") and match_engine.is_manual_control_active()))
 		if not is_waiting_for_kickoff_or_resume():
-			if i == ctrl_idx:
+			if i == ctrl_idx and show_ctrl_ring:
 				var ring_col: Color = Color(1.0, 0.90, 0.22) if chance_state == user_atk else Color(0.35, 0.82, 1.0)
 				_pitch_canvas.draw_arc(pos, p_radius + 6.0, 0.0, TAU, 32, ring_col, 2.8)
 			elif i == carrier_idx:

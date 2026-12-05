@@ -475,6 +475,7 @@ func _create_pitch_player_node(p: Dictionary, slot_role: String) -> Button:
 	var border := Color(1.0, 0.90, 0.30, 1.0) if is_selected else (Color(0.95, 0.24, 0.28, 1.0) if is_injured else fit_col)
 	_style_btn(btn, bg, border, Color.WHITE)
 	btn.pressed.connect(func() -> void: _on_player_clicked(pid))
+	btn.gui_input.connect(func(ev: InputEvent) -> void: _on_player_btn_gui_input(ev, pid, btn))
 	return btn
 
 func _create_list_player_row(p: Dictionary, tag: String) -> Button:
@@ -504,7 +505,15 @@ func _create_list_player_row(p: Dictionary, tag: String) -> Button:
 	var border := Color(0.18, 0.95, 0.58, 0.95) if is_selected else (Color(0.92, 0.25, 0.30, 0.90) if is_injured else Color(0.14, 0.22, 0.34, 0.70))
 	_style_btn(btn, bg, border, Color(0.90, 0.95, 1.0))
 	btn.pressed.connect(func() -> void: _on_player_clicked(pid))
+	btn.gui_input.connect(func(ev: InputEvent) -> void: _on_player_btn_gui_input(ev, pid, btn))
 	return btn
+
+func _on_player_btn_gui_input(event: InputEvent, player_id: int, btn: Button) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
+		btn.accept_event()
+		_selected_player_id = -1
+		refresh_squad()
+		player_profile_requested.emit(player_id, "SQUAD")
 
 func _on_player_clicked(player_id: int) -> void:
 	if _selected_player_id == -1:

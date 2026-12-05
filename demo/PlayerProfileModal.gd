@@ -18,6 +18,10 @@ var _club_lbl: Label
 
 # Attributes Grid
 var _attr_labels: Dictionary = {}
+var _attr_name_labels: Array[Label] = []
+var _attr_value_labels: Array[Label] = []
+var _playstyles_box: VBoxContainer
+var _playstyles_flow: HBoxContainer
 
 # Status Bars / Info
 var _cond_bar: ProgressBar
@@ -206,7 +210,22 @@ func _ensure_ui_built() -> void:
 		row.add_child(v_lbl)
 		attr_vbox.add_child(row)
 
+		_attr_name_labels.append(n_lbl)
+		_attr_value_labels.append(v_lbl)
 		_attr_labels[attr_keys[i]] = v_lbl
+
+	_playstyles_box = VBoxContainer.new()
+	_playstyles_box.add_theme_constant_override("separation", 6)
+	attr_vbox.add_child(_playstyles_box)
+	_playstyles_box.add_child(HSeparator.new())
+	var ps_hdr := Label.new()
+	ps_hdr.text = "PLAYSTYLES"
+	ps_hdr.add_theme_color_override("font_color", Color(0.65, 0.75, 0.88))
+	ps_hdr.add_theme_font_size_override("font_size", 11)
+	_playstyles_box.add_child(ps_hdr)
+	_playstyles_flow = HBoxContainer.new()
+	_playstyles_flow.add_theme_constant_override("separation", 6)
+	_playstyles_box.add_child(_playstyles_flow)
 
 	# Right: Condition, Morale, Contract, Valuation, Season Telemetry
 	var status_card := _create_section_card("CONDITION & STATUS", 250)
@@ -387,9 +406,40 @@ func open_player(player_id: int, context_mode: String = "SQUAD") -> void:
 	_ovr_lbl.text = str(ovr)
 	_pot_lbl.text = "POT %d" % pot
 
-	for key in _attr_labels.keys():
-		var label: Label = _attr_labels[key]
-		label.text = str(int(profile.get(key, 60)))
+	var pos_str: String = String(profile.get("position", "CM")).strip_edges().to_upper()
+	var is_gk: bool = bool(profile.get("is_gk", false)) or pos_str == "GK"
+	var keys_to_show: Array[String] = ["diving", "reflex", "positioning", "reaction", "kicking", "physical"] if is_gk else ["pace", "shooting", "passing", "dribbling", "defending", "physical"]
+	var names_to_show: Array[String] = ["Diving", "Reflex", "Positioning", "Reaction", "Kicking", "Physical"] if is_gk else ["Pace (PAC)", "Shooting (SHO)", "Passing (PAS)", "Dribbling (DRI)", "Defending (DEF)", "Physical (PHY)"]
+	for i in range(mini(6, _attr_name_labels.size())):
+		_attr_name_labels[i].text = names_to_show[i]
+		_attr_value_labels[i].text = str(int(profile.get(keys_to_show[i], 60)))
+
+	if is_instance_valid(_playstyles_box) and is_instance_valid(_playstyles_flow):
+		for child in _playstyles_flow.get_children():
+			child.queue_free()
+		var raw_ps: Array = profile.get("playstyles", [])
+		var clean_ps: Array[String] = []
+		for item in raw_ps:
+			var s: String = String(item).strip_edges()
+			if not s.is_empty():
+				clean_ps.append(s)
+		_playstyles_box.visible = not clean_ps.is_empty()
+		for ps in clean_ps:
+			var pill := Label.new()
+			pill.text = ps
+			var ps_sb := StyleBoxFlat.new()
+			ps_sb.bg_color = Color(0.08, 0.24, 0.36, 0.90)
+			ps_sb.border_color = Color(0.22, 0.72, 0.92, 0.85)
+			ps_sb.set_border_width_all(1)
+			ps_sb.set_corner_radius_all(4)
+			ps_sb.content_margin_left = 7
+			ps_sb.content_margin_right = 7
+			ps_sb.content_margin_top = 2
+			ps_sb.content_margin_bottom = 2
+			pill.add_theme_stylebox_override("normal", ps_sb)
+			pill.add_theme_color_override("font_color", Color(0.85, 0.96, 1.0))
+			pill.add_theme_font_size_override("font_size", 11)
+			_playstyles_flow.add_child(pill)
 
 	var cond: int = int(profile.get("condition", 100))
 	_cond_bar.value = cond

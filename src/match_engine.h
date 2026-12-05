@@ -278,7 +278,9 @@ public:
     int get_home_sub_windows_used() const { return home_sub_windows_used; }
     int get_max_subs() const { return MAX_MATCH_SUBS; }
     int get_max_sub_windows() const { return MAX_SUB_WINDOWS; }
-    bool is_halftime_break() const { return waiting_for_kickoff_resume && current_minute == 45; }
+    bool is_halftime_break() const {
+        return waiting_for_kickoff_resume && (current_minute == 45 || (current_half_period >= 3 && (current_minute == 90 || current_minute == 105)));
+    }
 
     // Tactical Instructions API
     void set_home_mentality(int p_mentality);
@@ -320,6 +322,17 @@ public:
     int get_home_score() const { return home_score; }
     int get_away_score() const { return away_score; }
     int get_current_minute() const { return current_minute; }
+    int get_stoppage_minutes() const { return announced_stoppage_mins; }
+    int get_added_minute() const { return current_added_minute; }
+    int get_half_period() const { return current_half_period; }
+    bool is_extra_time() const { return current_half_period >= 3; }
+    void set_knockout_match(bool p_is_knockout) { knockout_match = p_is_knockout; }
+    bool is_knockout_match() const { return knockout_match; }
+    bool did_go_to_extra_time() const { return went_to_extra_time; }
+    bool did_go_to_penalties() const { return went_to_penalties; }
+    int get_home_penalty_score() const { return home_penalty_score; }
+    int get_away_penalty_score() const { return away_penalty_score; }
+    int get_penalty_winner_is_home() const { return penalty_winner_is_home; }
     bool is_match_paused() const { return is_paused_for_manual || waiting_for_kickoff_resume; }
     bool is_match_active() const { return match_active; }
     int get_possession_team() const { return possession_team; }
@@ -373,7 +386,29 @@ private:
     };
 
     void _trigger_halftime();
+    void _trigger_extra_time_start();
+    void _trigger_extra_time_halftime();
+    void _run_penalty_shootout();
+    void _finish_match();
+    int _compute_half_stoppage_minutes(int p_events_count) const;
+    bool _is_dead_ball_for_whistle() const;
     bool halftime_triggered = false;
+    bool knockout_match = false;
+    bool went_to_extra_time = false;
+    bool went_to_penalties = false;
+    bool et_stamina_recovered = false;
+    int home_penalty_score = 0;
+    int away_penalty_score = 0;
+    int penalty_winner_is_home = -1;
+    int current_half_period = 1; // 1: 1st Half, 2: 2nd Half, 3: ET 1st Half, 4: ET 2nd Half
+    int first_half_stoppage_mins = 0;
+    int second_half_stoppage_mins = 0;
+    int et_first_half_stoppage_mins = 0;
+    int et_second_half_stoppage_mins = 0;
+    int announced_stoppage_mins = 0;
+    int current_added_minute = 0;
+    int first_half_stoppage_events = 0;
+    int second_half_stoppage_events = 0;
 
     void _initialize_default_squads();
     void _initialize_default_home_bench();

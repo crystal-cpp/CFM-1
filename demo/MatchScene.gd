@@ -468,7 +468,7 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 	var fallback_away: Color = match_engine.get_away_kit_color() if match_engine.has_method("get_away_kit_color") else default_away_col
 	var away_primary: Color = _parse_color_safe(kits.get("active_away_primary", kits.get("away_primary", fallback_away)), fallback_away)
 	if Vector3(home_primary.r - away_primary.r, home_primary.g - away_primary.g, home_primary.b - away_primary.b).length() < 0.28:
-		var alt_away: Color = _parse_color_safe(kits.get("away_secondary", away_primary), away_primary)
+		var alt_away: Color = _parse_color_safe(kits.get("away_primary", away_primary), away_primary)
 		if Vector3(home_primary.r - alt_away.r, home_primary.g - alt_away.g, home_primary.b - alt_away.b).length() >= 0.28:
 			away_primary = alt_away
 		else:

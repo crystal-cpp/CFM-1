@@ -16,7 +16,6 @@ const DEFAULT_FORMATIONS: PackedStringArray = [
 
 var career_state: Node = null
 var match_context: Dictionary = {}
-var use_alternate_away_kit: bool = false
 var _available_formations: PackedStringArray = PackedStringArray()
 var _selected_swap_player_id: int = -1
 
@@ -33,7 +32,6 @@ var _opponent_lineup_list: VBoxContainer
 var _home_kit_swatch: ColorRect
 var _away_kit_swatch: ColorRect
 var _kit_status_lbl: Label
-var _swap_kit_btn: Button
 var _formation_opt: OptionButton
 var _mentality_opt: OptionButton
 var _pressing_opt: OptionButton
@@ -153,13 +151,6 @@ func _build_ui() -> void:
 	_stadium_label.add_theme_font_size_override("font_size", 12)
 	_stadium_label.add_theme_color_override("font_color", Color(0.72, 0.80, 0.90))
 	match_vbox.add_child(_stadium_label)
-
-	_swap_kit_btn = Button.new()
-	_swap_kit_btn.text = "Toggle Away Kit"
-	_swap_kit_btn.focus_mode = Control.FOCUS_NONE
-	_style_prematch_button(_swap_kit_btn, false)
-	_swap_kit_btn.pressed.connect(_on_toggle_away_kit)
-	kit_row.add_child(_swap_kit_btn)
 
 	_importance_desc = Label.new()
 	_importance_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -378,7 +369,6 @@ func setup(p_career_state: Node, fixture: Dictionary, db: PlayerDatabase = null)
 		match_context = _build_fallback_match_context(fixture)
 
 	_sync_context_with_career_state()
-	use_alternate_away_kit = bool(match_context.get("kits", {}).get("clash_detected", false))
 	_refresh_view()
 
 
@@ -709,14 +699,10 @@ func _refresh_view() -> void:
 	var kits: Dictionary = match_context.get("kits", {})
 	_home_kit_swatch.color = kits.get("home_primary", Color.RED)
 	var clash_detected: bool = bool(kits.get("clash_detected", false))
-	if clash_detected:
-		use_alternate_away_kit = true
-	_swap_kit_btn.disabled = clash_detected
-	_swap_kit_btn.text = "Alternate Kit Required" if clash_detected else "Switch to Away Kit"
-	var active_away: Color = kits.get("away_primary", Color.BLUE) if use_alternate_away_kit else kits.get("away_default_primary", Color.BLUE)
+	var active_away: Color = kits.get("active_away_primary", kits.get("away_primary", Color.BLUE))
 	_away_kit_swatch.color = active_away
 	kits["active_away_primary"] = active_away
-	_kit_status_lbl.text = "" if clash_detected else ("" if use_alternate_away_kit else "")
+	_kit_status_lbl.text = "HOME vs HOME (Clash Auto-Resolved)" if clash_detected else "HOME vs AWAY"
 
 	var tactics: Dictionary = match_context.get("tactics", {})
 	var active_fmt: String = String(tactics.get("formation", "4-3-3"))
@@ -804,18 +790,6 @@ func _refresh_view() -> void:
 	else:
 		_warning_lbl.add_theme_color_override("font_color", Color(0.35, 0.95, 0.55))
 		_warning_lbl.text = "Squad condition optimal (XI Avg %d%% · ~%d%%/day recovery)." % [avg_xi_fit, rec_pct]
-
-func _on_toggle_away_kit() -> void:
-	var kits: Dictionary = match_context.get("kits", {})
-	if bool(kits.get("clash_detected", false)):
-		use_alternate_away_kit = true
-		return
-	use_alternate_away_kit = not use_alternate_away_kit
-	var swapped: Color = kits.get("away_primary", Color.BLUE) if use_alternate_away_kit else kits.get("away_default_primary", Color.BLUE)
-	_away_kit_swatch.color = swapped
-	kits["active_away_primary"] = swapped
-	_kit_status_lbl.text = "Alternate Away Kit Active" if use_alternate_away_kit else "Standard Away Kit Active"
-
 
 func _on_tactics_changed(_idx: int) -> void:
 	if match_context.is_empty():

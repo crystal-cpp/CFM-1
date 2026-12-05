@@ -520,9 +520,10 @@ Dictionary CareerState::prepare_match_context(const Dictionary &p_fixture, const
 		away_bench_arr.append(away_squad[i]);
 	}
 
-	Color home_col = Color::html(String(home_info.get("primary_color", "#1E3A8A")));
-	Color away_col = Color::html(String(away_info.get("primary_color", "#DC2626")));
-	Color away_alt_col = Color::html(String(away_info.get("secondary_color", "#F8FAFC")));
+	Color home_primary_col = Color::html(String(home_info.get("primary_color", "#1E3A8A")));
+	Color home_secondary_col = Color::html(String(home_info.get("secondary_color", "#F8FAFC")));
+	Color away_primary_col = Color::html(String(away_info.get("primary_color", "#DC2626")));
+	Color away_secondary_col = Color::html(String(away_info.get("secondary_color", "#F8FAFC")));
 
 	bool is_user_home = (home_id == _managed_club_id);
 	Dictionary active_tactics = get_club_tactics(_managed_club_id);
@@ -532,12 +533,30 @@ Dictionary CareerState::prepare_match_context(const Dictionary &p_fixture, const
 	imp["text_color"] = Color(0.11, 0.82, 0.63);
 	imp["description"] = home_name + " vs " + away_name + " • " + String(fix.get("stadium", "Stadium"));
 
-	const bool clash = home_col.is_equal_approx(away_col);
+	auto colors_clash = [](const Color &a, const Color &b) -> bool {
+		float dr = a.r - b.r;
+		float dg = a.g - b.g;
+		float db = a.b - b.b;
+		return std::sqrt(dr * dr + dg * dg + db * db) < 0.28f;
+	};
+
+	// Automatic kit resolution:
+	// - HOME team always wears its HOME kit (home_primary_col).
+	// - AWAY team defaults to its AWAY kit (away_secondary_col).
+	// - If AWAY team's AWAY kit clashes with HOME team's HOME kit, AWAY team falls back to its HOME kit (away_primary_col).
+	const bool clash = colors_clash(home_primary_col, away_secondary_col);
+	const Color resolved_home_kit = home_primary_col;
+	const Color resolved_away_kit = clash ? away_primary_col : away_secondary_col;
+
 	Dictionary kits;
-	kits["home_primary"] = home_col;
-	kits["away_primary"] = away_alt_col;
-	kits["away_default_primary"] = away_col;
-	kits["active_away_primary"] = clash ? away_alt_col : away_col;
+	kits["home_primary"] = resolved_home_kit;
+	kits["home_secondary"] = home_secondary_col;
+	kits["away_primary"] = resolved_away_kit;
+	kits["away_secondary"] = away_secondary_col;
+	kits["away_default_primary"] = away_secondary_col;
+	kits["active_away_primary"] = resolved_away_kit;
+	kits["home_kit_choice"] = "HOME";
+	kits["away_kit_choice"] = clash ? "HOME" : "AWAY";
 	kits["clash_detected"] = clash;
 
 	Dictionary ctx;
@@ -1386,6 +1405,11 @@ Dictionary CareerState::_fixture_to_dict(const FixtureRecord &fix, bool include_
 	d["home_goals"] = fix.home_goals;
 	d["away_goals"] = fix.away_goals;
 	d["played"] = fix.played;
+	d["is_knockout"] = fix.is_knockout;
+	d["went_to_extra_time"] = fix.went_to_extra_time;
+	d["went_to_penalties"] = fix.went_to_penalties;
+	d["home_penalty_score"] = fix.home_penalty_score;
+	d["away_penalty_score"] = fix.away_penalty_score;
 
 	bool is_user = (fix.home_club_id == _managed_club_id || fix.away_club_id == _managed_club_id);
 	bool is_home = (fix.home_club_id == _managed_club_id);
@@ -2832,16 +2856,29 @@ bool CareerState::prepare_next_match_payload(MatchEngine *p_engine) const {
 	// Preserve fixture HOME/AWAY order while separately recording the managed club's side.
 	const bool is_user_home = (home_id == _managed_club_id);
 	p_engine->set_user_is_home(is_user_home);
+	bool is_ko = bool(fix_dict.get("is_knockout", false));
+	if (!is_ko && !bool(fix_dict.get("is_friendly", false))) {
+		String comp_l = String(fix_dict.get("competition", "")).to_lower();
+		String imp_u = String(fix_dict.get("match_importance", "")).to_upper();
+		if (comp_l.contains("knockout") || comp_l.contains("semi") || comp_l.contains("final") || imp_u == "CUP_FINAL") {
+			is_ko = true;
+		}
+	}
+	p_engine->set_knockout_match(is_ko);
 	p_engine->set_home_club_id(home_id);
 	p_engine->set_away_club_id(away_id);
 	p_engine->set_home_club_name(String(home_team->GetName().c_str()));
 	p_engine->set_away_club_name(String(away_team->GetName().c_str()));
 
-	Color home_col = Color::html(String(home_team->KitColor.c_str()));
-	Color away_col = Color::html(String(away_team->KitColor.c_str()));
-	Color away_alt_col = Color::html(String(away_team->SecondaryColor.c_str()));
-	p_engine->set_home_kit_color(home_col);
-	p_engine->set_away_kit_color(home_col.is_equal_approx(away_col) ? away_alt_col : away_col);
+	Color home_primary_col = Color::html(String(home_team->KitColor.c_str()));
+	Color away_primary_col = Color::html(String(away_team->KitColor.c_str()));
+	Color away_secondary_col = Color::html(String(away_team->SecondaryColor.c_str()));
+	float dr = home_primary_col.r - away_secondary_col.r;
+	float dg = home_primary_col.g - away_secondary_col.g;
+	float db = home_primary_col.b - away_secondary_col.b;
+	bool kit_clash = std::sqrt(dr * dr + dg * dg + db * db) < 0.28f;
+	p_engine->set_home_kit_color(home_primary_col);
+	p_engine->set_away_kit_color(kit_clash ? away_primary_col : away_secondary_col);
 
 	p_engine->set_home_formation(String(home_team->Formation.c_str()));
 	p_engine->set_away_formation(String(away_team->Formation.c_str()));
@@ -2921,6 +2958,10 @@ bool CareerState::commit_match_result(MatchEngine *p_engine) {
 			fix.home_goals = home_score;
 			fix.away_goals = away_score;
 			fix.played = true;
+			fix.went_to_extra_time = p_engine->did_go_to_extra_time();
+			fix.went_to_penalties = p_engine->did_go_to_penalties();
+			fix.home_penalty_score = p_engine->get_home_penalty_score();
+			fix.away_penalty_score = p_engine->get_away_penalty_score();
 			_populate_fixture_goal_events(fix);
 
 			bool is_user_home = (fix.home_club_id == _managed_club_id);
@@ -3371,6 +3412,11 @@ bool CareerState::save_career(const String &p_slot_name) {
 		d["away_goals"] = fix.away_goals;
 		d["played"] = fix.played;
 		d["is_friendly"] = fix.is_friendly;
+		d["is_knockout"] = fix.is_knockout;
+		d["went_to_extra_time"] = fix.went_to_extra_time;
+		d["went_to_penalties"] = fix.went_to_penalties;
+		d["home_penalty_score"] = fix.home_penalty_score;
+		d["away_penalty_score"] = fix.away_penalty_score;
 		d["stadium"] = String(fix.stadium.c_str());
 		d["attendance"] = fix.attendance;
 		d["match_importance"] = String(fix.match_importance.c_str());
@@ -3891,6 +3937,11 @@ bool CareerState::load_career(const String &p_slot_name) {
 			fix.away_goals = fd.get("away_goals", -1);
 			fix.played = fd.get("played", false);
 			fix.is_friendly = fd.get("is_friendly", fix.matchday <= 0 || fix.competition.find("Friendly") != std::string::npos);
+			fix.is_knockout = fd.get("is_knockout", false);
+			fix.went_to_extra_time = fd.get("went_to_extra_time", false);
+			fix.went_to_penalties = fd.get("went_to_penalties", false);
+			fix.home_penalty_score = fd.get("home_penalty_score", 0);
+			fix.away_penalty_score = fd.get("away_penalty_score", 0);
 			fix.stadium = String(fd.get("stadium", "")).utf8().get_data();
 			fix.attendance = fd.get("attendance", 0);
 			fix.match_importance = String(fd.get("match_importance", "STANDARD")).utf8().get_data();
