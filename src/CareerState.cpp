@@ -149,6 +149,43 @@ static std::string canonicalize_league_label(const std::string &league_raw) {
 	return trimmed;
 }
 
+struct FixtureKitResolution {
+	Color away_color;
+	bool original_away_kit_clashed = false;
+	bool fell_back_to_away_home = false;
+	bool used_contrast_fallback = false;
+};
+
+static bool kit_colors_clash(const Color &a, const Color &b) {
+	const float dr = a.r - b.r;
+	const float dg = a.g - b.g;
+	const float db = a.b - b.b;
+	return std::sqrt(dr * dr + dg * dg + db * db) < 0.28f;
+}
+
+static FixtureKitResolution resolve_fixture_kits(
+		const Color &home_home_kit,
+		const Color &away_home_kit,
+		const Color &away_away_kit) {
+	FixtureKitResolution result;
+	result.away_color = away_away_kit;
+	if (kit_colors_clash(home_home_kit, result.away_color)) {
+		result.original_away_kit_clashed = true;
+		result.fell_back_to_away_home = true;
+		result.away_color = away_home_kit;
+	}
+
+	if (kit_colors_clash(home_home_kit, result.away_color)) {
+		result.used_contrast_fallback = true;
+		const float home_luminance =
+			0.2126f * home_home_kit.r + 0.7152f * home_home_kit.g + 0.0722f * home_home_kit.b;
+		result.away_color = (home_luminance < 0.45f)
+			? Color(0.95f, 0.95f, 0.97f)
+			: Color(0.10f, 0.14f, 0.22f);
+	}
+	return result;
+}
+
 static bool is_uefa_eligible_league(const std::string &league_name) {
 	std::string low = to_lower_str(canonicalize_league_label(league_name));
 	return low == "premier league" ||
@@ -533,31 +570,25 @@ Dictionary CareerState::prepare_match_context(const Dictionary &p_fixture, const
 	imp["text_color"] = Color(0.11, 0.82, 0.63);
 	imp["description"] = home_name + " vs " + away_name + " • " + String(fix.get("stadium", "Stadium"));
 
-	auto colors_clash = [](const Color &a, const Color &b) -> bool {
-		float dr = a.r - b.r;
-		float dg = a.g - b.g;
-		float db = a.b - b.b;
-		return std::sqrt(dr * dr + dg * dg + db * db) < 0.28f;
-	};
-
-	// Automatic kit resolution:
-	// - HOME team always wears its HOME kit (home_primary_col).
-	// - AWAY team defaults to its AWAY kit (away_secondary_col).
-	// - If AWAY team's AWAY kit clashes with HOME team's HOME kit, AWAY team falls back to its HOME kit (away_primary_col).
-	const bool clash = colors_clash(home_primary_col, away_secondary_col);
-	const Color resolved_home_kit = home_primary_col;
-	const Color resolved_away_kit = clash ? away_primary_col : away_secondary_col;
+	// Resolve fixture HOME/AWAY kits once, independent of which fixture side
+	// the managed club occupies. A collision first falls back to AWAY HOME;
+	// if that also clashes, use a deterministic high-contrast fallback.
+	const FixtureKitResolution kit_resolution =
+		resolve_fixture_kits(home_primary_col, away_primary_col, away_secondary_col);
 
 	Dictionary kits;
-	kits["home_primary"] = resolved_home_kit;
+	kits["home_primary"] = home_primary_col;
 	kits["home_secondary"] = home_secondary_col;
-	kits["away_primary"] = resolved_away_kit;
+	kits["away_primary"] = away_primary_col;
 	kits["away_secondary"] = away_secondary_col;
 	kits["away_default_primary"] = away_secondary_col;
-	kits["active_away_primary"] = resolved_away_kit;
+	kits["active_away_primary"] = kit_resolution.away_color;
 	kits["home_kit_choice"] = "HOME";
-	kits["away_kit_choice"] = clash ? "HOME" : "AWAY";
-	kits["clash_detected"] = clash;
+	kits["away_kit_choice"] = kit_resolution.used_contrast_fallback
+		? String("CONTRAST")
+		: (kit_resolution.fell_back_to_away_home ? String("HOME") : String("AWAY"));
+	kits["clash_detected"] = kit_resolution.original_away_kit_clashed;
+	kits["contrast_fallback_used"] = kit_resolution.used_contrast_fallback;
 
 	Dictionary ctx;
 	ctx["fixture"] = fix;
@@ -2870,15 +2901,13 @@ bool CareerState::prepare_next_match_payload(MatchEngine *p_engine) const {
 	p_engine->set_home_club_name(String(home_team->GetName().c_str()));
 	p_engine->set_away_club_name(String(away_team->GetName().c_str()));
 
-	Color home_primary_col = Color::html(String(home_team->KitColor.c_str()));
-	Color away_primary_col = Color::html(String(away_team->KitColor.c_str()));
-	Color away_secondary_col = Color::html(String(away_team->SecondaryColor.c_str()));
-	float dr = home_primary_col.r - away_secondary_col.r;
-	float dg = home_primary_col.g - away_secondary_col.g;
-	float db = home_primary_col.b - away_secondary_col.b;
-	bool kit_clash = std::sqrt(dr * dr + dg * dg + db * db) < 0.28f;
+	const Color home_primary_col = Color::html(String(home_team->KitColor.c_str()));
+	const Color away_primary_col = Color::html(String(away_team->KitColor.c_str()));
+	const Color away_secondary_col = Color::html(String(away_team->SecondaryColor.c_str()));
+	const FixtureKitResolution kit_resolution =
+		resolve_fixture_kits(home_primary_col, away_primary_col, away_secondary_col);
 	p_engine->set_home_kit_color(home_primary_col);
-	p_engine->set_away_kit_color(kit_clash ? away_primary_col : away_secondary_col);
+	p_engine->set_away_kit_color(kit_resolution.away_color);
 
 	p_engine->set_home_formation(String(home_team->Formation.c_str()));
 	p_engine->set_away_formation(String(away_team->Formation.c_str()));
