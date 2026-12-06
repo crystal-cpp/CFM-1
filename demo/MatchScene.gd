@@ -466,13 +466,9 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 	var fallback_home: Color = match_engine.get_home_kit_color() if match_engine.has_method("get_home_kit_color") else default_home_col
 	var home_primary: Color = _parse_color_safe(kits.get("home_primary", fallback_home), fallback_home)
 	var fallback_away: Color = match_engine.get_away_kit_color() if match_engine.has_method("get_away_kit_color") else default_away_col
-	var away_primary: Color = _parse_color_safe(kits.get("active_away_primary", kits.get("away_primary", fallback_away)), fallback_away)
-	if Vector3(home_primary.r - away_primary.r, home_primary.g - away_primary.g, home_primary.b - away_primary.b).length() < 0.28:
-		var alt_away: Color = _parse_color_safe(kits.get("away_primary", away_primary), away_primary)
-		if Vector3(home_primary.r - alt_away.r, home_primary.g - alt_away.g, home_primary.b - alt_away.b).length() >= 0.28:
-			away_primary = alt_away
-		else:
-			away_primary = Color(0.95, 0.95, 0.97) if home_primary.get_luminance() < 0.45 else Color(0.10, 0.14, 0.22)
+	# CareerState already resolved the fixture HOME/AWAY colors. Reuse that
+	# exact pair so the pitch cannot silently diverge from the Pre-Match preview.
+	var away_primary: Color = _parse_color_safe(kits.get("active_away_primary", fallback_away), fallback_away)
 	if match_engine.has_method("set_home_kit_color"):
 		match_engine.set_home_kit_color(home_primary)
 	if match_engine.has_method("set_away_kit_color"):
