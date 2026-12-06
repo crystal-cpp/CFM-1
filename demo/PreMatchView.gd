@@ -702,7 +702,13 @@ func _refresh_view() -> void:
 	var active_away: Color = kits.get("active_away_primary", kits.get("away_primary", Color.BLUE))
 	_away_kit_swatch.color = active_away
 	kits["active_away_primary"] = active_away
-	_kit_status_lbl.text = "HOME vs HOME (Clash Auto-Resolved)" if clash_detected else "HOME vs AWAY"
+	var away_kit_choice: String = String(kits.get("away_kit_choice", "AWAY"))
+	if away_kit_choice == "CONTRAST":
+		_kit_status_lbl.text = "HOME vs CONTRAST (Double-Clash Fallback)"
+	elif clash_detected:
+		_kit_status_lbl.text = "HOME vs HOME (Clash Auto-Resolved)"
+	else:
+		_kit_status_lbl.text = "HOME vs AWAY"
 
 	var tactics: Dictionary = match_context.get("tactics", {})
 	var active_fmt: String = String(tactics.get("formation", "4-3-3"))
