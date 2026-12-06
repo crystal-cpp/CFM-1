@@ -5360,6 +5360,7 @@ void MatchEngine::_clear_restart_for_period_transition() {
     restart_timer = 0.0f;
     restart_taker_idx = -1;
     restart_is_indirect = false;
+    restart_offside_exempt = false;
     emit_signal("restart_state_changed", RESTART_NONE, restart_for_home, restart_spot);
 }
 
