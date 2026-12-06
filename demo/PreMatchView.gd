@@ -19,7 +19,6 @@ var match_context: Dictionary = {}
 var _available_formations: PackedStringArray = PackedStringArray()
 var _selected_swap_player_id: int = -1
 
-var _importance_badge: Label
 var _importance_desc: Label
 var _stadium_label: Label
 var _home_title: Label
@@ -86,10 +85,6 @@ func _build_ui() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(spacer)
-
-	_importance_badge = Label.new()
-	_importance_badge.add_theme_font_size_override("font_size", 15)
-	top_bar.add_child(_importance_badge)
 
 	# Matchup & Kits Banner
 	var matchup_panel := PanelContainer.new()
@@ -686,8 +681,6 @@ func _refresh_view() -> void:
 	if match_context.is_empty():
 		return
 	var imp: Dictionary = match_context.get("importance", {})
-	_importance_badge.text = "[ %s ]" % String(imp.get("label", "LEAGUE MATCH"))
-	_importance_badge.add_theme_color_override("font_color", imp.get("text_color", Color.WHITE))
 	_importance_desc.text = String(imp.get("description", ""))
 	_stadium_label.text = "STADIUM · %s" % String(match_context.get("stadium", "Stadium"))
 
