@@ -390,6 +390,8 @@ private:
     void _trigger_extra_time_halftime();
     void _run_penalty_shootout();
     void _finish_match();
+    void _complete_current_period();
+    void _clear_restart_for_period_transition();
     int _compute_half_stoppage_minutes(int p_events_count) const;
     bool _is_dead_ball_for_whistle() const;
     bool halftime_triggered = false;
@@ -409,6 +411,8 @@ private:
     int current_added_minute = 0;
     int first_half_stoppage_events = 0;
     int second_half_stoppage_events = 0;
+    int et_first_half_stoppage_events = 0;
+    int et_second_half_stoppage_events = 0;
 
     void _initialize_default_squads();
     void _initialize_default_home_bench();
