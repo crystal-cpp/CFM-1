@@ -5348,11 +5348,51 @@ int MatchEngine::_compute_half_stoppage_minutes(int p_events_count) const {
 
 bool MatchEngine::_is_dead_ball_for_whistle() const {
     if (chance_state != CHANCE_NONE) return false;
-    if (ball_state == BALL_IN_PASS || ball_state == BALL_IN_SHOT) return false;
-    return (restart_state != RESTART_NONE || waiting_for_kickoff_resume || ball_state == BALL_LOOSE);
+    // A loose ball is still live play. The engine only treats an explicitly
+    // active restart as out-of-play; carried, passed, shot and loose balls continue.
+    return restart_state != RESTART_NONE || waiting_for_kickoff_resume;
+}
+
+void MatchEngine::_clear_restart_for_period_transition() {
+    if (restart_state == RESTART_NONE) return;
+    const bool restart_for_home = restart_to_home;
+    restart_state = RESTART_NONE;
+    restart_timer = 0.0f;
+    restart_taker_idx = -1;
+    restart_is_indirect = false;
+    emit_signal("restart_state_changed", RESTART_NONE, restart_for_home, restart_spot);
+}
+
+void MatchEngine::_complete_current_period() {
+    switch (current_half_period) {
+        case 1:
+            halftime_triggered = true;
+            _trigger_halftime();
+            break;
+        case 2:
+            if (knockout_match && home_score == away_score) {
+                _trigger_extra_time_start();
+            } else {
+                _finish_match();
+            }
+            break;
+        case 3:
+            _trigger_extra_time_halftime();
+            break;
+        case 4:
+            if (knockout_match && home_score == away_score) {
+                _run_penalty_shootout();
+            }
+            _finish_match();
+            break;
+        default:
+            _finish_match();
+            break;
+    }
 }
 
 void MatchEngine::_finish_match() {
+    _clear_restart_for_period_transition();
     _end_active_chance(false);
     waiting_for_kickoff_resume = false;
     kickoff_team = -1;
@@ -5366,8 +5406,13 @@ void MatchEngine::_finish_match() {
 }
 
 void MatchEngine::_trigger_extra_time_start() {
+    _clear_restart_for_period_transition();
     went_to_extra_time = true;
     current_half_period = 3;
+    et_first_half_stoppage_mins = 0;
+    et_second_half_stoppage_mins = 0;
+    et_first_half_stoppage_events = 0;
+    et_second_half_stoppage_events = 0;
     match_timer = 90.0f;
     current_minute = 90;
     announced_stoppage_mins = 0;
@@ -5398,7 +5443,10 @@ void MatchEngine::_trigger_extra_time_start() {
 }
 
 void MatchEngine::_trigger_extra_time_halftime() {
+    _clear_restart_for_period_transition();
     current_half_period = 4;
+    et_second_half_stoppage_mins = 0;
+    et_second_half_stoppage_events = 0;
     match_timer = 105.0f;
     current_minute = 105;
     announced_stoppage_mins = 0;
@@ -5411,8 +5459,7 @@ void MatchEngine::_trigger_extra_time_halftime() {
     if (!et_stamina_recovered) {
         et_stamina_recovered = true;
         for (auto& p : sim_players) {
-            float max_cap = std::clamp(p.starting_stamina, 10.0f, 100.0f);
-            p.stamina = std::min(max_cap, p.stamina + 5.0f);
+            p.stamina = std::min(100.0f, p.stamina + 5.0f);
         }
     }
 
@@ -5505,22 +5552,16 @@ void MatchEngine::_run_penalty_shootout() {
     }
 
     int sd_round = 5;
-    while (home_penalty_score == away_penalty_score && sd_round < 20) {
+    // Continue paired sudden-death rounds until the two clubs score differently.
+    // Never manufacture a winner with a random post-hoc score adjustment.
+    while (home_penalty_score == away_penalty_score) {
         int h_idx = home_takers[sd_round % home_takers.size()];
         int a_idx = away_takers[sd_round % away_takers.size()];
-        bool h_goal = kick_scored(sim_players[h_idx], away_gk);
-        bool a_goal = kick_scored(sim_players[a_idx], home_gk);
+        const bool h_goal = kick_scored(sim_players[h_idx], away_gk);
+        const bool a_goal = kick_scored(sim_players[a_idx], home_gk);
         if (h_goal) home_penalty_score++;
         if (a_goal) away_penalty_score++;
         sd_round++;
-    }
-
-    if (home_penalty_score == away_penalty_score) {
-        if (UtilityFunctions::randf() < 0.5f) {
-            home_penalty_score++;
-        } else {
-            away_penalty_score++;
-        }
     }
 
     penalty_winner_is_home = (home_penalty_score > away_penalty_score) ? 1 : 0;
@@ -5539,32 +5580,24 @@ void MatchEngine::_physics_process(double delta) {
         return;
     }
 
-    float raw_dt = static_cast<float>(delta);
+    const float raw_dt = static_cast<float>(delta);
     if (raw_dt <= 0.0f) {
         return;
     }
 
     float dt = std::min(raw_dt, 0.05f);
-
-    if (restart_state != RESTART_NONE) {
-        restart_timer -= dt;
-        _sync_player_positions_array();
-        if (restart_timer <= 0.0f) {
-            _complete_restart();
-        }
-        _flush_deferred_signals();
-        return;
-    }
-
-    if (chance_state == _user_defend_chance_state()) {
+    if (restart_state == RESTART_NONE && chance_state == _user_defend_chance_state()) {
         dt *= defensive_chance_time_scale;
     }
 
+    // The clock continues through restart delays. A live restart is already a
+    // dead-ball state, so the half can whistle there without waiting for the
+    // restart taker to put the ball back into play.
     match_timer += dt;
 
     if (current_half_period == 1) {
         if (match_timer < 45.0f) {
-            int new_minute = std::min(45, static_cast<int>(match_timer));
+            const int new_minute = std::min(45, static_cast<int>(match_timer));
             current_added_minute = 0;
             if (new_minute != current_minute) {
                 current_minute = new_minute;
@@ -5577,25 +5610,23 @@ void MatchEngine::_physics_process(double delta) {
                 current_minute = 45;
                 emit_signal("minute_changed", current_minute);
             }
-            int added = std::max(1, static_cast<int>(match_timer - 45.0f) + 1);
+            const int added = std::max(1, static_cast<int>(match_timer - 45.0f) + 1);
             if (added != current_added_minute) {
                 current_added_minute = added;
                 emit_signal("minute_changed", current_minute);
             }
-            float min_end = 45.0f + static_cast<float>(first_half_stoppage_mins);
-            float hard_cap = min_end + 3.0f;
-            if (match_timer >= min_end && !halftime_triggered) {
-                if (_is_dead_ball_for_whistle() || match_timer >= hard_cap) {
-                    halftime_triggered = true;
-                    _trigger_halftime();
-                    _flush_deferred_signals();
-                    return;
-                }
+            const float min_end = 45.0f + static_cast<float>(first_half_stoppage_mins);
+            const float hard_cap = min_end + 3.0f;
+            if (match_timer >= min_end && !halftime_triggered &&
+                (_is_dead_ball_for_whistle() || match_timer >= hard_cap)) {
+                _complete_current_period();
+                _flush_deferred_signals();
+                return;
             }
         }
     } else if (current_half_period == 2) {
         if (match_timer < 90.0f) {
-            int new_minute = std::clamp(static_cast<int>(match_timer), 45, 90);
+            const int new_minute = std::clamp(static_cast<int>(match_timer), 45, 90);
             current_added_minute = 0;
             if (new_minute != current_minute) {
                 current_minute = new_minute;
@@ -5608,29 +5639,22 @@ void MatchEngine::_physics_process(double delta) {
                 current_minute = 90;
                 emit_signal("minute_changed", current_minute);
             }
-            int added = std::max(1, static_cast<int>(match_timer - 90.0f) + 1);
+            const int added = std::max(1, static_cast<int>(match_timer - 90.0f) + 1);
             if (added != current_added_minute) {
                 current_added_minute = added;
                 emit_signal("minute_changed", current_minute);
             }
-            float min_end = 90.0f + static_cast<float>(second_half_stoppage_mins);
-            float hard_cap = min_end + 3.0f;
-            if (match_timer >= min_end) {
-                if (_is_dead_ball_for_whistle() || match_timer >= hard_cap) {
-                    if (knockout_match && home_score == away_score) {
-                        _trigger_extra_time_start();
-                        _flush_deferred_signals();
-                        return;
-                    }
-                    _finish_match();
-                    _flush_deferred_signals();
-                    return;
-                }
+            const float min_end = 90.0f + static_cast<float>(second_half_stoppage_mins);
+            const float hard_cap = min_end + 3.0f;
+            if (match_timer >= min_end && (_is_dead_ball_for_whistle() || match_timer >= hard_cap)) {
+                _complete_current_period();
+                _flush_deferred_signals();
+                return;
             }
         }
     } else if (current_half_period == 3) {
         if (match_timer < 105.0f) {
-            int new_minute = std::clamp(static_cast<int>(match_timer), 90, 105);
+            const int new_minute = std::clamp(static_cast<int>(match_timer), 90, 105);
             current_added_minute = 0;
             if (new_minute != current_minute) {
                 current_minute = new_minute;
@@ -5638,29 +5662,27 @@ void MatchEngine::_physics_process(double delta) {
             }
         } else {
             if (et_first_half_stoppage_mins <= 0) {
-                et_first_half_stoppage_mins = 1;
+                et_first_half_stoppage_mins = _compute_half_stoppage_minutes(et_first_half_stoppage_events);
                 announced_stoppage_mins = et_first_half_stoppage_mins;
                 current_minute = 105;
                 emit_signal("minute_changed", current_minute);
             }
-            int added = std::max(1, static_cast<int>(match_timer - 105.0f) + 1);
+            const int added = std::max(1, static_cast<int>(match_timer - 105.0f) + 1);
             if (added != current_added_minute) {
                 current_added_minute = added;
                 emit_signal("minute_changed", current_minute);
             }
-            float min_end = 105.0f + static_cast<float>(et_first_half_stoppage_mins);
-            float hard_cap = min_end + 2.0f;
-            if (match_timer >= min_end) {
-                if (_is_dead_ball_for_whistle() || match_timer >= hard_cap) {
-                    _trigger_extra_time_halftime();
-                    _flush_deferred_signals();
-                    return;
-                }
+            const float min_end = 105.0f + static_cast<float>(et_first_half_stoppage_mins);
+            const float hard_cap = min_end + 3.0f;
+            if (match_timer >= min_end && (_is_dead_ball_for_whistle() || match_timer >= hard_cap)) {
+                _complete_current_period();
+                _flush_deferred_signals();
+                return;
             }
         }
     } else if (current_half_period == 4) {
         if (match_timer < 120.0f) {
-            int new_minute = std::clamp(static_cast<int>(match_timer), 105, 120);
+            const int new_minute = std::clamp(static_cast<int>(match_timer), 105, 120);
             current_added_minute = 0;
             if (new_minute != current_minute) {
                 current_minute = new_minute;
@@ -5668,29 +5690,34 @@ void MatchEngine::_physics_process(double delta) {
             }
         } else {
             if (et_second_half_stoppage_mins <= 0) {
-                et_second_half_stoppage_mins = 1;
+                et_second_half_stoppage_mins = _compute_half_stoppage_minutes(et_second_half_stoppage_events);
                 announced_stoppage_mins = et_second_half_stoppage_mins;
                 current_minute = 120;
                 emit_signal("minute_changed", current_minute);
             }
-            int added = std::max(1, static_cast<int>(match_timer - 120.0f) + 1);
+            const int added = std::max(1, static_cast<int>(match_timer - 120.0f) + 1);
             if (added != current_added_minute) {
                 current_added_minute = added;
                 emit_signal("minute_changed", current_minute);
             }
-            float min_end = 120.0f + static_cast<float>(et_second_half_stoppage_mins);
-            float hard_cap = min_end + 2.0f;
-            if (match_timer >= min_end) {
-                if (_is_dead_ball_for_whistle() || match_timer >= hard_cap) {
-                    if (knockout_match && home_score == away_score) {
-                        _run_penalty_shootout();
-                    }
-                    _finish_match();
-                    _flush_deferred_signals();
-                    return;
-                }
+            const float min_end = 120.0f + static_cast<float>(et_second_half_stoppage_mins);
+            const float hard_cap = min_end + 3.0f;
+            if (match_timer >= min_end && (_is_dead_ball_for_whistle() || match_timer >= hard_cap)) {
+                _complete_current_period();
+                _flush_deferred_signals();
+                return;
             }
         }
+    }
+
+    if (restart_state != RESTART_NONE) {
+        restart_timer -= dt;
+        _sync_player_positions_array();
+        if (restart_timer <= 0.0f) {
+            _complete_restart();
+        }
+        _flush_deferred_signals();
+        return;
     }
 
     if (event_cooldown > 0.0f) {
@@ -5732,6 +5759,8 @@ void MatchEngine::reset_standalone_match_setup() {
     current_added_minute = 0;
     first_half_stoppage_events = 0;
     second_half_stoppage_events = 0;
+    et_first_half_stoppage_events = 0;
+    et_second_half_stoppage_events = 0;
     home_club_id = -1;
     away_club_id = -1;
     home_club_name = "HOME FC";
@@ -5784,6 +5813,8 @@ void MatchEngine::start_match() {
     current_added_minute = 0;
     first_half_stoppage_events = 0;
     second_half_stoppage_events = 0;
+    et_first_half_stoppage_events = 0;
+    et_second_half_stoppage_events = 0;
     went_to_extra_time = false;
     went_to_penalties = false;
     et_stamina_recovered = false;
@@ -5927,12 +5958,17 @@ void MatchEngine::_log_event(const String& p_type, bool p_is_home, const String&
             first_half_stoppage_events++;
         } else if (current_half_period == 2) {
             second_half_stoppage_events++;
+        } else if (current_half_period == 3) {
+            et_first_half_stoppage_events++;
+        } else if (current_half_period == 4) {
+            et_second_half_stoppage_events++;
         }
     }
     emit_signal("match_event_logged", current_minute, p_type, p_is_home, p_player_name, p_desc);
 }
 
 void MatchEngine::_trigger_halftime() {
+    _clear_restart_for_period_transition();
     gk_rush_active = false;
     gk_rush_timer = 0.0f;
     _end_active_chance(false);
