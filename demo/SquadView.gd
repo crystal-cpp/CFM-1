@@ -474,8 +474,18 @@ func _create_pitch_player_node(p: Dictionary, slot_role: String) -> Button:
 	var bg := Color(0.12, 0.38, 0.26, 0.98) if is_selected else (Color(0.24, 0.06, 0.08, 0.96) if is_injured else Color(0.043, 0.063, 0.106, 0.95))
 	var border := Color(1.0, 0.90, 0.30, 1.0) if is_selected else (Color(0.95, 0.24, 0.28, 1.0) if is_injured else fit_col)
 	_style_btn(btn, bg, border, Color.WHITE)
-	btn.pressed.connect(func() -> void: _on_player_clicked(pid))
-	btn.gui_input.connect(func(ev: InputEvent) -> void: _on_player_btn_gui_input(ev, pid, btn))
+	var click_state := {"suppress_next_pressed": false}
+	btn.pressed.connect(func() -> void:
+		if bool(click_state["suppress_next_pressed"]):
+			click_state["suppress_next_pressed"] = false
+			return
+		_on_player_clicked(pid)
+	)
+	btn.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed and ev.double_click:
+			click_state["suppress_next_pressed"] = true
+			_on_player_btn_gui_input(ev, pid, btn)
+	)
 	return btn
 
 func _create_list_player_row(p: Dictionary, tag: String) -> Button:
@@ -504,8 +514,18 @@ func _create_list_player_row(p: Dictionary, tag: String) -> Button:
 	var bg := Color(0.10, 0.34, 0.24, 0.95) if is_selected else (Color(0.20, 0.06, 0.08, 0.92) if is_injured else Color(0.06, 0.09, 0.15, 0.90))
 	var border := Color(0.18, 0.95, 0.58, 0.95) if is_selected else (Color(0.92, 0.25, 0.30, 0.90) if is_injured else Color(0.14, 0.22, 0.34, 0.70))
 	_style_btn(btn, bg, border, Color(0.90, 0.95, 1.0))
-	btn.pressed.connect(func() -> void: _on_player_clicked(pid))
-	btn.gui_input.connect(func(ev: InputEvent) -> void: _on_player_btn_gui_input(ev, pid, btn))
+	var click_state := {"suppress_next_pressed": false}
+	btn.pressed.connect(func() -> void:
+		if bool(click_state["suppress_next_pressed"]):
+			click_state["suppress_next_pressed"] = false
+			return
+		_on_player_clicked(pid)
+	)
+	btn.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed and ev.double_click:
+			click_state["suppress_next_pressed"] = true
+			_on_player_btn_gui_input(ev, pid, btn)
+	)
 	return btn
 
 func _on_player_btn_gui_input(event: InputEvent, player_id: int, btn: Button) -> void:
