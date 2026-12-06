@@ -78,7 +78,7 @@ func _build_ui() -> void:
 	top_bar.add_child(back_btn)
 
 	var page_title := Label.new()
-	page_title.text = "PRE-MATCH CENTER"
+	page_title.text = ""
 	page_title.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
 	page_title.add_theme_font_size_override("font_size", 20)
 	top_bar.add_child(page_title)
@@ -200,7 +200,7 @@ func _build_ui() -> void:
 
 	_mentality_opt = OptionButton.new()
 	_style_prematch_button(_mentality_opt, false)
-	for m: String in ["Very Defensive", "Defensive", "Balanced", "Attacking", "Very Attacking"]:
+	for m: String in ["Ultra Defensive", "Defensive", "Balanced", "Attacking", "Ultra Attacking"]:
 		_mentality_opt.add_item(m)
 	_mentality_opt.selected = 2
 	_mentality_opt.item_selected.connect(_on_tactics_changed)
@@ -208,7 +208,7 @@ func _build_ui() -> void:
 
 	_pressing_opt = OptionButton.new()
 	_style_prematch_button(_pressing_opt, false)
-	for pr: String in ["Low Block", "Normal Press", "High Gegenpress"]:
+	for pr: String in ["Low", "Normal", "High"]:
 		_pressing_opt.add_item(pr)
 	_pressing_opt.selected = 1
 	_pressing_opt.item_selected.connect(_on_tactics_changed)
@@ -218,11 +218,11 @@ func _build_ui() -> void:
 	_swap_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_swap_hint_lbl.add_theme_font_size_override("font_size", 11)
 	_swap_hint_lbl.add_theme_color_override("font_color", Color(0.65, 0.78, 0.92))
-	_swap_hint_lbl.text = "Swap players to adjust your XI before kickoff."
+	_swap_hint_lbl.text = ""
 	user_vbox.add_child(_swap_hint_lbl)
 
 	var xi_hdr := Label.new()
-	xi_hdr.text = "YOUR STARTING XI & FITNESS (11)"
+	xi_hdr.text = "YOUR STARTING XI"
 	xi_hdr.add_theme_font_size_override("font_size", 14)
 	xi_hdr.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
 	user_vbox.add_child(xi_hdr)
@@ -235,7 +235,7 @@ func _build_ui() -> void:
 	user_vbox.add_child(sep)
 
 	_bench_header_lbl = Label.new()
-	_bench_header_lbl.text = "YOUR BENCH / SUBSTITUTES (0)"
+	_bench_header_lbl.text = "YOUR BENCH"
 	_bench_header_lbl.add_theme_font_size_override("font_size", 14)
 	_bench_header_lbl.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
 	_bench_header_lbl.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
@@ -273,7 +273,7 @@ func _build_ui() -> void:
 	opponent_vbox.add_child(_opponent_meta_label)
 
 	var opp_xi_hdr := Label.new()
-	opp_xi_hdr.text = "EXPECTED OPPONENT LINEUP"
+	opp_xi_hdr.text = "OPPONENT LINEUP"
 	opp_xi_hdr.add_theme_font_size_override("font_size", 14)
 	opp_xi_hdr.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
 	opponent_vbox.add_child(opp_xi_hdr)
@@ -704,9 +704,9 @@ func _refresh_view() -> void:
 	kits["active_away_primary"] = active_away
 	var away_kit_choice: String = String(kits.get("away_kit_choice", "AWAY"))
 	if away_kit_choice == "CONTRAST":
-		_kit_status_lbl.text = "HOME vs CONTRAST (Double-Clash Fallback)"
+		_kit_status_lbl.text = "HOME vs CONTRAST"
 	elif clash_detected:
-		_kit_status_lbl.text = "HOME vs HOME (Clash Auto-Resolved)"
+		_kit_status_lbl.text = "HOME vs HOME"
 	else:
 		_kit_status_lbl.text = "HOME vs AWAY"
 
@@ -767,9 +767,9 @@ func _refresh_view() -> void:
 			_bench_list.add_child(_create_player_row(bp, false))
 
 	if _selected_swap_player_id > 0:
-		_swap_hint_lbl.text = "Select a second player to complete the lineup swap (or click Cancel)."
+		_swap_hint_lbl.text = ""
 	else:
-		_swap_hint_lbl.text = "Bench synced to squad (%d reserve(s)). Click Swap on any two players to adjust your XI." % bench.size()
+		_swap_hint_lbl.text = "" % bench.size()
 
 	if _opponent_title_label:
 		_opponent_title_label.text = "OPPONENT SCOUTING · %s" % opponent_name
@@ -789,13 +789,13 @@ func _refresh_view() -> void:
 	var rec_pct: int = int(round(_get_daily_recovery_rate() * 100.0))
 	if injured_xi_count > 0:
 		_warning_lbl.add_theme_color_override("font_color", Color(1.0, 0.35, 0.38))
-		_warning_lbl.text = "BLOCKED: %d injured starter(s) in Starting XI — swap with healthy players before kickoff." % injured_xi_count
+		_warning_lbl.text = "" % injured_xi_count
 	elif tired_count > 0:
 		_warning_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
-		_warning_lbl.text = "Warning: %d starter(s) below 65%% fitness (XI Avg %d%% · ~%d%%/day recovery) — higher injury risk." % [tired_count, avg_xi_fit, rec_pct]
+		_warning_lbl.text = "" % [tired_count, avg_xi_fit, rec_pct]
 	else:
 		_warning_lbl.add_theme_color_override("font_color", Color(0.35, 0.95, 0.55))
-		_warning_lbl.text = "Squad condition optimal (XI Avg %d%% · ~%d%%/day recovery)." % [avg_xi_fit, rec_pct]
+		_warning_lbl.text = "" % [avg_xi_fit, rec_pct]
 
 func _on_tactics_changed(_idx: int) -> void:
 	if match_context.is_empty():
