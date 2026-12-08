@@ -440,10 +440,10 @@ This phase consolidates unfinished post-match/conclusion work previously listed 
   * **Player Loyalty ($0\text{--}100$)**: Increases with consecutive seasons at the club, consistent starts, and trophies; decreases when benched below promised `Squad Role` or when transfer requests are blocked.
   * **Club Reputation ($1\text{--}100$)**: Scales dynamically with league finish, continental qualification, and trophy wins—governing which tier of players will enter contract talks.
 
-* **7E. Exclusive $> 96$ Base OVR Playstyles System (`PlaystylesDescription.txt` Spec)**:
+* **7E. Exclusive $> 92$ Base OVR Playstyles System (`PlaystylesDescription.txt` Spec)**:
   * **1. Strict Eligibility Rule (Generational / Custom Icon Gate)**:
-    * Playstyles are **exclusively** unlocked and active for senior players whose **initial base OVR at database import/creation satisfies** $\text{BaseOVR} > 96$ (i.e., $\text{BaseOVR} \in \{97, 98, 99\}$) **AND** `IsAcademyProduct == false`.
-    * Players who start with $\text{BaseOVR} \le 96$ and later grow above $96$ OVR through Youth Academy development, senior squad training, or seasonal progression **never** unlock Playstyles ($\text{BaseOVR} \le 96 \lor \text{IsAcademyProduct} = \text{true} \implies \text{Playstyles} = \emptyset$).
+    * Playstyles are **exclusively** unlocked and active for senior players whose **initial base OVR at database import/creation satisfies** $\text{BaseOVR} > 96$ (i.e., $\text{BaseOVR} \in \{92, 93, 94, 95, 96, 97, 98, 99\}$) **AND** `IsAcademyProduct == false`.
+    * Players who start with $\text{BaseOVR} \le 92$ and later grow above $92$ OVR through Youth Academy development, senior squad training, or seasonal progression **never** unlock Playstyles ($\text{BaseOVR} \le 92 \lor \text{IsAcademyProduct} = \text{true} \implies \text{Playstyles} = \emptyset$).
   * **2. Master 22-Playstyle Registry (Imported from `PlaystylesDescription.txt`)**:
 
 | Category | Playstyle Name | Exact Behavioral Description (`PlaystylesDescription.txt`) | `MatchEngine` C++ Simulation Effect |

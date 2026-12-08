@@ -217,7 +217,7 @@ func _ensure_ui_built() -> void:
 	toolbar.add_child(tb_hbox)
 
 	_selection_banner = Label.new()
-	_selection_banner.text = "Select any player on the pitch, bench, or reserves to swap positions or inspect attributes."
+	_selection_banner.text = ""
 	_selection_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_selection_banner.custom_minimum_size.x = 0
 	_selection_banner.clip_text = true
@@ -312,7 +312,7 @@ func _ensure_ui_built() -> void:
 	right_scroll.add_child(lists_vbox)
 
 	var bench_hdr := Label.new()
-	bench_hdr.text = "BENCH (7)"
+	bench_hdr.text = "BENCH"
 	bench_hdr.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
 	bench_hdr.add_theme_font_size_override("font_size", 13)
 	lists_vbox.add_child(bench_hdr)
