@@ -2,12 +2,13 @@
 
 ## Supported Versions
 
-| Version | Supported |
-| ------- | ------------------ |
-| 0.4.x   | :white_check_mark: |
-| 0.3.x   | :x: |
-| 0.2.x   | :x: |
-| 0.1.x   | :x: |
+| Version | Supported | Detail | 
+| ------- | ------------------ | ----- |
+| 0.5.x   | :white_check_mark: | Beta |
+| 0.4.x   | :x: | Alpha |
+| 0.3.x   | :x: | Alpha |
+| 0.2.x   | :x: | Alpha |
+| 0.1.x   | :x: | Alpha |
 
 ## Reporting a Vulnerability
 
