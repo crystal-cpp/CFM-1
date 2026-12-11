@@ -3091,6 +3091,9 @@ bool CareerState::prepare_next_match_payload(MatchEngine *p_engine) const {
 		}
 	}
 	p_engine->set_knockout_match(is_ko);
+	String match_imp = String(fix_dict.get("match_importance", "STANDARD")).strip_edges().to_upper();
+	if (match_imp.is_empty()) match_imp = "STANDARD";
+	p_engine->set_match_importance(match_imp);
 	p_engine->set_home_club_id(home_id);
 	p_engine->set_away_club_id(away_id);
 	p_engine->set_home_club_name(String(home_team->GetName().c_str()));

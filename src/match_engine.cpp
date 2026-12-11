@@ -204,6 +204,17 @@ void MatchEngine::_bind_methods() {
     &MatchEngine::record_manual_match_completed
     );
 
+    // Phase 5K: Match Importance & Goal Celebration State (3.0-5.0s Touchline Run)
+    ClassDB::bind_method(D_METHOD("set_match_importance", "importance"), &MatchEngine::set_match_importance);
+    ClassDB::bind_method(D_METHOD("get_match_importance"), &MatchEngine::get_match_importance);
+    ClassDB::bind_method(D_METHOD("set_goal_celebration_duration", "seconds"), &MatchEngine::set_goal_celebration_duration);
+    ClassDB::bind_method(D_METHOD("get_goal_celebration_duration"), &MatchEngine::get_goal_celebration_duration);
+    ClassDB::bind_method(D_METHOD("is_in_goal_celebration"), &MatchEngine::is_in_goal_celebration);
+    ClassDB::bind_method(D_METHOD("get_celebration_timer"), &MatchEngine::get_celebration_timer);
+    ClassDB::bind_method(D_METHOD("get_celebrating_scorer_index"), &MatchEngine::get_celebrating_scorer_index);
+    ClassDB::bind_method(D_METHOD("get_celebration_target"), &MatchEngine::get_celebration_target);
+    ClassDB::bind_method(D_METHOD("skip_goal_celebration"), &MatchEngine::skip_goal_celebration);
+
     // Inspector Properties
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "home_formation"), "set_home_formation", "get_home_formation");
     ADD_PROPERTY(PropertyInfo(Variant::STRING, "away_formation"), "set_away_formation", "get_away_formation");
@@ -241,6 +252,15 @@ void MatchEngine::_bind_methods() {
         PropertyInfo(Variant::INT, "home_score"),
         PropertyInfo(Variant::INT, "away_score"),
         PropertyInfo(Variant::BOOL, "is_home_team")));
+
+    ADD_SIGNAL(MethodInfo("goal_celebration_started",
+        PropertyInfo(Variant::INT, "scorer_index"),
+        PropertyInfo(Variant::STRING, "scorer_name"),
+        PropertyInfo(Variant::BOOL, "is_home_team"),
+        PropertyInfo(Variant::VECTOR2, "target_pos"),
+        PropertyInfo(Variant::FLOAT, "duration")));
+
+    ADD_SIGNAL(MethodInfo("goal_celebration_ended"));
 
     ADD_SIGNAL(MethodInfo("shot_hit_crossbar",
         PropertyInfo(Variant::BOOL, "is_home_team"),
@@ -1556,6 +1576,90 @@ void MatchEngine::_apply_formation_positions(bool p_reset_ball, bool p_force_sna
     }
 
     _sync_player_positions_array();
+}
+
+void MatchEngine::set_match_importance(const String& p_importance) {
+    String clean = p_importance.strip_edges().to_upper();
+    match_importance = clean.is_empty() ? String("STANDARD") : clean;
+}
+
+void MatchEngine::set_goal_celebration_duration(float p_seconds) {
+    celebration_duration = std::clamp(p_seconds, 3.0f, 5.0f);
+}
+
+void MatchEngine::_begin_goal_celebration(int p_scorer_idx, bool p_scorer_is_home) {
+    in_goal_celebration = true;
+    celebration_duration = std::clamp(celebration_duration, 3.0f, 5.0f);
+    celebration_timer = celebration_duration;
+    celebrating_scorer_index = std::clamp(p_scorer_idx, 0, 21);
+    celebration_scorer_is_home = p_scorer_is_home;
+
+    // Sprint toward the nearest touchline/corner flag in the attacking half
+    const Vector2 scorer_pos = (celebrating_scorer_index >= 0 && celebrating_scorer_index < static_cast<int>(sim_players.size()))
+        ? sim_players[celebrating_scorer_index].position
+        : (field_size * 0.5f);
+    float target_x = p_scorer_is_home ? (field_size.x - 28.0f) : 28.0f;
+    float target_y = (scorer_pos.y < field_size.y * 0.5f) ? 24.0f : (field_size.y - 24.0f);
+    celebration_target = Vector2(target_x, target_y);
+
+    is_paused_for_manual = false;
+    waiting_for_kickoff_resume = false;
+    manual_control_active = false;
+    ball_velocity = Vector2(0.0f, 0.0f);
+
+    String scorer_name = (celebrating_scorer_index >= 0 && celebrating_scorer_index < static_cast<int>(sim_players.size()))
+        ? sim_players[celebrating_scorer_index].name
+        : String("Goalscorer");
+    emit_signal("goal_celebration_started", celebrating_scorer_index, scorer_name, p_scorer_is_home, celebration_target, celebration_duration);
+}
+
+void MatchEngine::_step_goal_celebration(float dt) {
+    if (!in_goal_celebration) return;
+
+    if (celebrating_scorer_index >= 0 && celebrating_scorer_index < static_cast<int>(sim_players.size())) {
+        SimPlayer& scorer = sim_players[celebrating_scorer_index];
+        Vector2 to_flag = celebration_target - scorer.position;
+        float dist = to_flag.length();
+        if (dist > 6.0f) {
+            Vector2 step_vec = to_flag.normalized() * std::min(dist, 165.0f * dt);
+            scorer.position += step_vec;
+            scorer.velocity = to_flag.normalized() * 165.0f;
+        } else {
+            scorer.velocity = Vector2(0.0f, 0.0f);
+        }
+
+        // Up to 3 nearest teammates converge toward the celebrating scorer
+        int team_start = celebration_scorer_is_home ? 0 : 11;
+        int converged = 0;
+        for (int i = team_start; i < team_start + 11 && converged < 3; ++i) {
+            if (i == celebrating_scorer_index || sim_players[i].is_sent_off || sim_players[i].role == "GK") continue;
+            Vector2 delta_t = scorer.position - sim_players[i].position;
+            float d_t = delta_t.length();
+            if (d_t > 26.0f && d_t < 320.0f) {
+                sim_players[i].position += delta_t.normalized() * std::min(d_t - 22.0f, 130.0f * dt);
+                converged++;
+            }
+        }
+        _sync_player_positions_array();
+    }
+
+    celebration_timer -= dt;
+    if (celebration_timer <= 0.0f) {
+        in_goal_celebration = false;
+        celebration_timer = 0.0f;
+        celebrating_scorer_index = -1;
+        emit_signal("goal_celebration_ended");
+        _reset_after_goal(!celebration_scorer_is_home);
+    }
+}
+
+void MatchEngine::skip_goal_celebration() {
+    if (!in_goal_celebration) return;
+    in_goal_celebration = false;
+    celebration_timer = 0.0f;
+    celebrating_scorer_index = -1;
+    emit_signal("goal_celebration_ended");
+    _reset_after_goal(!celebration_scorer_is_home);
 }
 
 void MatchEngine::_reset_after_goal(bool p_conceding_is_home) {
@@ -5079,7 +5183,7 @@ void MatchEngine::_update_ball_and_actions(float dt) {
                 _log_event("goal", shooter_is_home, shooter.name,
                     String("GOAL! ") + shooter.name + String(" finds the back of the net!"));
                 _end_active_chance(true);
-                _reset_after_goal(!shooter_is_home);
+                _begin_goal_celebration(shooter_idx, shooter_is_home);
                 emit_signal("goal_scored", home_score, away_score, shooter_is_home);
             }
         }
@@ -5587,6 +5691,10 @@ void MatchEngine::_physics_process(double delta) {
     }
 
     float dt = std::min(raw_dt, 0.05f);
+    if (in_goal_celebration) {
+        _step_goal_celebration(dt);
+        return;
+    }
     if (restart_state == RESTART_NONE && chance_state == _user_defend_chance_state()) {
         dt *= defensive_chance_time_scale;
     }
@@ -5783,6 +5891,9 @@ void MatchEngine::reset_standalone_match_setup() {
 void MatchEngine::start_match() {
     gk_rush_active = false;
     gk_rush_timer = 0.0f;
+    in_goal_celebration = false;
+    celebration_timer = 0.0f;
+    celebrating_scorer_index = -1;
     restart_state = RESTART_NONE;
     restart_timer = 0.0f;
     restart_taker_idx = -1;
@@ -5936,7 +6047,7 @@ void MatchEngine::resolve_manual_scenario(bool p_success, bool p_is_home_team) {
             : (p_is_home_team ? String("Home Attack") : String("Away Attack"));
         _log_event("goal", p_is_home_team, scorer_name, scorer_name + String(" scores from key chance!"));
         _end_active_chance(true);
-        _reset_after_goal(!p_is_home_team);
+        _begin_goal_celebration(scorer_idx, p_is_home_team);
         emit_signal("goal_scored", home_score, away_score, p_is_home_team);
     } else {
         if (p_is_home_team) {

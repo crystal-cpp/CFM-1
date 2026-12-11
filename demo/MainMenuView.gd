@@ -242,11 +242,11 @@ func _open_load_modal() -> void:
 	_load_modal.visible = true
 
 func _build_settings_modal() -> void:
-	_settings_modal = _create_centered_modal(440, 280)
+	_settings_modal = _create_centered_modal(460, 380)
 	add_child(_settings_modal)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 10)
 	_settings_modal.add_child(vb)
 
 	var hdr := Label.new()
@@ -262,6 +262,45 @@ func _build_settings_modal() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 	)
 	vb.add_child(fullscreen_chk)
+
+	var am := get_node_or_null("/root/AudioManager")
+	var mute_chk := CheckBox.new()
+	mute_chk.text = "Mute All Audio"
+	mute_chk.button_pressed = bool(am.call("is_muted")) if am != null and am.has_method("is_muted") else false
+	mute_chk.toggled.connect(func(on: bool) -> void:
+		var a := get_node_or_null("/root/AudioManager")
+		if a != null and a.has_method("set_muted"):
+			a.call("set_muted", on)
+	)
+	vb.add_child(mute_chk)
+
+	for bus_entry in [
+		{ "bus": "Music", "label": "Music Volume" },
+		{ "bus": "Atmosphere", "label": "Stadium Ambience" },
+		{ "bus": "SFX", "label": "Match SFX" },
+		{ "bus": "Commentary", "label": "Commentary Cues" }
+	]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var lbl := Label.new()
+		lbl.text = String(bus_entry["label"])
+		lbl.custom_minimum_size = Vector2(150, 0)
+		lbl.add_theme_font_size_override("font_size", 12)
+		row.add_child(lbl)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bname: String = String(bus_entry["bus"])
+		slider.value = float(am.call("get_bus_volume", bname)) if am != null and am.has_method("get_bus_volume") else 0.8
+		slider.value_changed.connect(func(val: float) -> void:
+			var a := get_node_or_null("/root/AudioManager")
+			if a != null and a.has_method("set_bus_volume"):
+				a.call("set_bus_volume", bname, val)
+		)
+		row.add_child(slider)
+		vb.add_child(row)
 
 	var note := Label.new()
 	note.text = ""

@@ -246,6 +246,8 @@ func _ready() -> void:
 		match_engine.minute_changed.connect(_on_minute_changed)
 	if not match_engine.goal_scored.is_connected(_on_goal_scored):
 		match_engine.goal_scored.connect(_on_goal_scored)
+	if match_engine.has_signal("goal_celebration_ended") and not match_engine.goal_celebration_ended.is_connected(_on_goal_celebration_ended):
+		match_engine.goal_celebration_ended.connect(_on_goal_celebration_ended)
 	if not match_engine.match_ended.is_connected(_on_match_ended):
 		match_engine.match_ended.connect(_on_match_ended)
 	if not match_engine.chance_state_changed.is_connected(_on_chance_state_changed):
@@ -267,6 +269,8 @@ func _exit_tree() -> void:
 		match_engine.minute_changed.disconnect(_on_minute_changed)
 	if match_engine.goal_scored.is_connected(_on_goal_scored):
 		match_engine.goal_scored.disconnect(_on_goal_scored)
+	if match_engine.has_signal("goal_celebration_ended") and match_engine.goal_celebration_ended.is_connected(_on_goal_celebration_ended):
+		match_engine.goal_celebration_ended.disconnect(_on_goal_celebration_ended)
 	if match_engine.match_ended.is_connected(_on_match_ended):
 		match_engine.match_ended.disconnect(_on_match_ended)
 	if match_engine.chance_state_changed.is_connected(_on_chance_state_changed):
@@ -1520,6 +1524,9 @@ func _draw_pitch_scene() -> void:
 					_pitch_canvas.draw_arc(pos, p_radius + 8.0, 0.0, TAU, 32, Color(1.0, 0.35, 0.30, 0.95), 2.5)
 
 		_pitch_canvas.draw_circle(pos, p_radius + 1.6, Color(0.03, 0.05, 0.09, 0.88))
+		if match_engine.has_method("is_in_goal_celebration") and match_engine.is_in_goal_celebration() and i == match_engine.get_celebrating_scorer_index():
+			var c_pulse: float = 0.65 + 0.35 * sin(float(Time.get_ticks_msec()) * 0.012)
+			_pitch_canvas.draw_arc(pos, p_radius + 11.0, 0.0, TAU, 32, Color(1.0, 0.85, 0.20, c_pulse), 3.4)
 		_pitch_canvas.draw_circle(pos, p_radius, fill_col)
 		_pitch_canvas.draw_arc(pos, p_radius, 0.0, TAU, 32, Color.WHITE if is_home else Color(0.12, 0.14, 0.18), 1.6)
 		if i < yellow_counts.size() and int(yellow_counts[i]) > 0:
@@ -1629,11 +1636,17 @@ func _on_goal_scored(home: int, away: int, is_home: bool) -> void:
 		if field_sz.x > 1.0 and field_sz.y > 1.0:
 			_cam_focus_logical = field_sz * 0.5
 		_cam_zoom = 1.0
-		_waiting_for_goal_resume = true
+		if not (match_engine.has_method("is_in_goal_celebration") and match_engine.is_in_goal_celebration()):
+			_waiting_for_goal_resume = true
 		_set_tempo_factor(1.0)
 		_sync_engine_pause_state()
 
 	print("GOAL! Current Score: ", home, " - ", away, " | Scored By: ", "Home" if is_home else "Away")
+
+func _on_goal_celebration_ended() -> void:
+	if not _is_regression_test_running() and is_instance_valid(match_engine) and match_engine.is_match_active():
+		_waiting_for_goal_resume = true
+		_sync_engine_pause_state()
 
 func _on_match_ended(final_home: int, final_away: int) -> void:
 	_ball_trail.clear()

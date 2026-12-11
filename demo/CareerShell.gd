@@ -353,6 +353,21 @@ func _build_header(parent: Control) -> void:
 	_manager_btn = Button.new()
 	_manager_btn.text = "Manager"
 	_manager_btn.custom_minimum_size = Vector2(92, 32)
+	var audio_btn := Button.new()
+	var am_init := get_node_or_null("/root/AudioManager")
+	var init_muted: bool = bool(am_init.call("is_muted")) if am_init != null and am_init.has_method("is_muted") else false
+	audio_btn.text = "Muted" if init_muted else "Audio"
+	audio_btn.custom_minimum_size = Vector2(58, 32)
+	audio_btn.focus_mode = Control.FOCUS_NONE
+	_style_shell_button(audio_btn, Color(0.07, 0.12, 0.20, 0.95), Color(0.18, 0.30, 0.48, 0.85))
+	audio_btn.pressed.connect(func() -> void:
+		var a := get_node_or_null("/root/AudioManager")
+		if a != null and a.has_method("is_muted") and a.has_method("set_muted"):
+			var next_m: bool = not bool(a.call("is_muted"))
+			a.call("set_muted", next_m)
+			audio_btn.text = "Muted" if next_m else "Audio"
+	)
+	hbox.add_child(audio_btn)
 	_manager_btn.clip_text = true
 	_manager_btn.focus_mode = Control.FOCUS_NONE
 	_style_shell_button(_manager_btn, Color(0.07, 0.12, 0.20, 0.95), Color(0.18, 0.30, 0.48, 0.85))

@@ -258,6 +258,17 @@ public:
     void set_away_kit_color(const Color& p_color) { away_kit_color = p_color; }
     Color get_away_kit_color() const { return away_kit_color; }
 
+    // Phase 5K: Match Importance & Goal Celebration State (3.0-5.0s Touchline Run)
+    void set_match_importance(const String& p_importance);
+    String get_match_importance() const { return match_importance; }
+    void set_goal_celebration_duration(float p_seconds);
+    float get_goal_celebration_duration() const { return celebration_duration; }
+    bool is_in_goal_celebration() const { return in_goal_celebration; }
+    float get_celebration_timer() const { return celebration_timer; }
+    int get_celebrating_scorer_index() const { return celebrating_scorer_index; }
+    Vector2 get_celebration_target() const { return celebration_target; }
+    void skip_goal_celebration();
+
     Array get_away_squad_snapshot() const;
     Array get_away_bench_snapshot() const;
     Array get_user_squad_snapshot() const;
@@ -448,8 +459,18 @@ private:
     void _trigger_offside(bool p_offending_is_home, int p_offender_idx, Vector2 p_spot, const String& p_reason);
     void _begin_restart(int p_restart_type, bool p_to_home, Vector2 p_spot, bool p_is_indirect = false);
     void _complete_restart();
+    void _begin_goal_celebration(int p_scorer_idx, bool p_scorer_is_home);
+    void _step_goal_celebration(float dt);
     bool _try_gk_rush_intercept();
     void _execute_gk_rush_clearance(int p_gk_idx);
+
+    String match_importance = "STANDARD";
+    bool in_goal_celebration = false;
+    float celebration_timer = 0.0f;
+    float celebration_duration = 3.5f;
+    int celebrating_scorer_index = -1;
+    bool celebration_scorer_is_home = true;
+    Vector2 celebration_target = Vector2(0.0f, 0.0f);
 
     int restart_state = RESTART_NONE;
     bool restart_to_home = true;

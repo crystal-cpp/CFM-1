@@ -500,6 +500,11 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 		push_error("")
 		return
 
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("start_match_atmosphere"):
+		var imp: String = String(match_engine.get_match_importance()) if match_engine.has_method("get_match_importance") else "STANDARD"
+		am.call("start_match_atmosphere", imp)
+
 	if is_instance_valid(match_pitch):
 		if match_pitch.has_method("reset_for_new_match"):
 			match_pitch.reset_for_new_match()
@@ -517,6 +522,12 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 
 func _on_post_match_continue(_summary: Dictionary) -> void:
 	active_match_context.clear()
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null:
+		if am.has_method("stop_match_atmosphere"):
+			am.call("stop_match_atmosphere")
+		if am.has_method("play_career_music"):
+			am.call("play_career_music")
 	if is_instance_valid(overview_2d):
 		overview_2d.hide()
 	var shell := _resolve_career_shell()
@@ -599,6 +610,11 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 	if is_instance_valid(hud) and hud.has_method("_set_sim_speed"):
 		hud.call("_set_sim_speed", 1.0)
 	pending_match_ended = false
+
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_fulltime_reaction"):
+		var u_home: bool = bool(active_match_context.get("user_is_home", true))
+		am.call("play_fulltime_reaction", final_home, final_away, u_home)
 
 	if is_instance_valid(match_engine) and not _match_was_skipped:
 		match_engine.record_manual_match_completed()

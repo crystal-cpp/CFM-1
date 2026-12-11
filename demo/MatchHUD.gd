@@ -975,6 +975,9 @@ func _on_goal_scored(home: int, away: int, is_home: bool) -> void:
 	refresh_all()
 	var scorer_side: String = _home_club_name if is_home else _away_club_name
 	show_toast("GOAL! %s SCORES (%d : %d)" % [scorer_side, home, away], 3.0)
+	var am := get_node_or_null("/root/AudioManager") if is_inside_tree() else null
+	if am != null and am.has_method("play_goal_reaction"):
+		am.call("play_goal_reaction", is_home)
 
 func _on_goal_kickoff_ready(kickoff_team: int, prompt_text: String) -> void:
 	var pitch_node: Node = _get_match_pitch()
@@ -1005,8 +1008,9 @@ func _on_kickoff_overlay_gui_input(event: InputEvent) -> void:
 			accept_event()
 
 func _on_match_event_logged(minute: int, event_type: String, is_home_team: bool, player_name: String, description: String) -> void:
-	var side_tag: String = "[REF]" if player_name == "Referee" else ("[HOME]" if is_home_team else "[AWAY]")
-	var entry: String = "%02d'  %s %s" % [minute, side_tag, description]
+	var resolved_side: String = "Referee" if player_name == "Referee" else (_home_club_name if is_home_team else _away_club_name)
+	var clean_desc: String = description.replace("[HOME]", _home_club_name).replace("[AWAY]", _away_club_name)
+	var entry: String = "%02d'  [%s] %s" % [minute, resolved_side, clean_desc]
 	_commentary_history.append(entry)
 	if _commentary_history.size() > 60:
 		_commentary_history.remove_at(0)
@@ -1014,16 +1018,20 @@ func _on_match_event_logged(minute: int, event_type: String, is_home_team: bool,
 		_commentary_label.text = entry
 
 	var upper_type: String = event_type.strip_edges().to_upper()
+	var am := get_node_or_null("/root/AudioManager") if is_inside_tree() else null
+	if am != null and am.has_method("play_commentary_cue"):
+		if upper_type in ["SAVE", "CHANCE_SAVED", "FOUL", "YELLOW_CARD", "RED_CARD", "DISMISSAL", "SUBSTITUTION"]:
+			am.call("play_commentary_cue", "SAVE" if upper_type == "CHANCE_SAVED" else upper_type)
 	if upper_type == "OFFSIDE":
 		show_toast("OFFSIDE! Indirect Free Kick", 2.5)
 	elif upper_type == "PENALTY":
-		show_toast("PENALTY KICK! %s" % description, 3.0)
+		show_toast("PENALTY KICK! %s" % clean_desc, 3.0)
 	elif upper_type == "RED_CARD" or upper_type == "DISMISSAL":
-		show_toast("RED CARD! %s" % description, 3.0)
+		show_toast("RED CARD! %s" % clean_desc, 3.0)
 	elif upper_type == "YELLOW_CARD":
-		show_toast("YELLOW CARD — %s" % description, 2.2)
+		show_toast("YELLOW CARD — %s" % clean_desc, 2.2)
 	elif upper_type == "INJURY":
-		show_toast("INJURY — %s" % description, 2.8)
+		show_toast("INJURY — %s" % clean_desc, 2.8)
 	refresh_all()
 
 func show_fulltime_summary(final_home: int, final_away: int) -> void:

@@ -105,6 +105,9 @@ func _show_main_menu() -> void:
 	main_menu.show_error("")
 	main_menu.refresh_save_state()
 	main_menu.visible = true
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_menu_music"):
+		am.call("play_menu_music")
 
 func _open_new_career_wizard() -> void:
 	main_menu.visible = false
@@ -144,6 +147,9 @@ func _enter_career_dashboard() -> void:
 	career_shell.visible = true
 	career_shell.refresh_all_views()
 	career_shell.navigate_to("dashboard")
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_career_music"):
+		am.call("play_career_music")
 
 func _on_career_shell_main_menu_requested() -> void:
 	if _has_unsaved_changes and career_state.is_career_active():
