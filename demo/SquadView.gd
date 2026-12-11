@@ -278,12 +278,16 @@ func _ensure_ui_built() -> void:
 	_pitch_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pitch_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pitch_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pitch_canvas.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pitch_canvas.gui_input.connect(_on_blank_area_gui_input)
 	_pitch_canvas.draw.connect(_on_pitch_draw)
 	_pitch_canvas.resized.connect(refresh_squad)
 	pitch_card.add_child(_pitch_canvas)
 
 	_pitch_slots_layer = Control.new()
 	_pitch_slots_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pitch_slots_layer.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pitch_slots_layer.gui_input.connect(_on_blank_area_gui_input)
 	_pitch_canvas.add_child(_pitch_slots_layer)
 
 	# Right Roster Column (Bench + Reserves)
@@ -291,6 +295,7 @@ func _ensure_ui_built() -> void:
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_card.size_flags_stretch_ratio = 0.85
+	right_card.gui_input.connect(_on_blank_area_gui_input)
 	var rc_style := StyleBoxFlat.new()
 	rc_style.bg_color = Color(0.043, 0.063, 0.106, 0.95)
 	rc_style.border_color = Color(0.12, 0.20, 0.32, 0.85)
@@ -304,10 +309,14 @@ func _ensure_ui_built() -> void:
 	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	right_scroll.gui_input.connect(_on_blank_area_gui_input)
 	right_card.add_child(right_scroll)
 
 	var lists_vbox := VBoxContainer.new()
 	lists_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lists_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	lists_vbox.gui_input.connect(_on_blank_area_gui_input)
 	lists_vbox.add_theme_constant_override("separation", 10)
 	right_scroll.add_child(lists_vbox)
 
@@ -599,6 +608,16 @@ func _format_injury_tier(days_left: int, raw_severity: String) -> String:
 	if days_left <= 60:
 		return "Major"
 	return "Severe"
+
+func clear_selection() -> void:
+	if _selected_player_id == -1:
+		return
+	_selected_player_id = -1
+	refresh_squad()
+
+func _on_blank_area_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		clear_selection()
 
 func _on_make_captain_pressed() -> void:
 	if _selected_player_id == -1 or not is_instance_valid(career_state):

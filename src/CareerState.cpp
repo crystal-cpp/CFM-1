@@ -411,6 +411,13 @@ void CareerState::_bind_methods() {
 	// Career Bootstrap & Time Progression
 	ClassDB::bind_method(D_METHOD("start_new_career", "club_id", "manager_name", "start_year"), &CareerState::start_new_career, DEFVAL(2006));
 	ClassDB::bind_method(D_METHOD("get_leagues_and_clubs"), &CareerState::get_leagues_and_clubs);
+	ClassDB::bind_method(D_METHOD("get_browsable_clubs"), &CareerState::get_browsable_clubs);
+	ClassDB::bind_method(D_METHOD("search_players", "query", "position", "min_ovr", "limit"),
+			&CareerState::search_players, DEFVAL(""), DEFVAL(""), DEFVAL(0), DEFVAL(50));
+	ClassDB::bind_method(D_METHOD("is_club_locked", "club_id"), &CareerState::is_club_locked);
+	ClassDB::bind_method(D_METHOD("is_player_locked", "player_id"), &CareerState::is_player_locked);
+	ClassDB::bind_method(D_METHOD("update_player_contract", "player_id", "contract_years", "weekly_wage"),
+			&CareerState::update_player_contract, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("is_promo_code_redeemed", "code"), &CareerState::is_promo_code_redeemed);
 	ClassDB::bind_method(D_METHOD("is_tuesday_league_unlocked"), &CareerState::is_tuesday_league_unlocked);
 	ClassDB::bind_method(D_METHOD("redeem_promo_code", "code"), &CareerState::redeem_promo_code);
@@ -693,6 +700,150 @@ bool CareerState::_is_club_locked(int32_t p_club_id, const std::string &club_nam
 
 bool CareerState::_is_club_or_league_locked(const std::string &club_name, const std::string &league_name) const {
 	return _is_club_locked(-1, club_name, league_name);
+}
+
+bool CareerState::_is_player_locked(const std::shared_ptr<Player> &p) const {
+	if (!p || _tuesday_league_unlocked) return false;
+	if (_former_tuesday_league_player_ids.count(p->GetId()) > 0) return true;
+	return _is_club_locked(p->GetClubId(), p->GetClubName(), p->GetLeagueName());
+}
+
+bool CareerState::is_club_locked(int32_t p_club_id) const {
+	if (_tuesday_league_unlocked) return false;
+	auto it = _clubs.find(p_club_id);
+	if (it != _clubs.end() && it->second) {
+		return _is_club_locked(p_club_id, it->second->GetName(), it->second->League);
+	}
+	return _is_club_locked(p_club_id, "", "");
+}
+
+bool CareerState::is_player_locked(int32_t p_player_id) const {
+	auto it = _players_by_id.find(p_player_id);
+	if (it == _players_by_id.end() || !it->second) return false;
+	return _is_player_locked(it->second);
+}
+
+TypedArray<Dictionary> CareerState::get_browsable_clubs() const {
+	TypedArray<Dictionary> all = get_leagues_and_clubs();
+	if (_tuesday_league_unlocked) return all;
+	TypedArray<Dictionary> filtered;
+	for (int i = 0; i < all.size(); ++i) {
+		Dictionary entry = all[i];
+		if (!bool(entry.get("is_locked", false))) {
+			filtered.append(entry);
+		}
+	}
+	return filtered;
+}
+
+TypedArray<Dictionary> CareerState::search_players(const String &p_query, const String &p_position, int32_t p_min_ovr, int32_t p_limit) const {
+	TypedArray<Dictionary> out;
+	std::string q_lower = to_lower_str(p_query.strip_edges().utf8().get_data());
+	std::string pos_upper = p_position.strip_edges().to_upper().utf8().get_data();
+	int32_t max_results = std::max<int32_t>(1, p_limit);
+
+	std::vector<std::shared_ptr<Player>> matches;
+	for (const auto &kv : _players_by_id) {
+		const auto &p = kv.second;
+		if (!p || p->IsRetired()) continue;
+		if (p->GetClubId() < 0) continue; // Exclude academy/hidden youth prospects from senior search
+		if (_is_player_locked(p)) continue;
+		if (p->GetOVR() < p_min_ovr) continue;
+		if (!pos_upper.empty() && position_to_string(p->GetPosition()) != pos_upper) continue;
+		if (!q_lower.empty()) {
+			std::string name_lower = to_lower_str(p->GetName());
+			std::string club_lower = to_lower_str(p->GetClubName());
+			if (name_lower.find(q_lower) == std::string::npos && club_lower.find(q_lower) == std::string::npos) {
+				continue;
+			}
+		}
+		matches.push_back(p);
+	}
+
+	std::sort(matches.begin(), matches.end(), [](const std::shared_ptr<Player> &a, const std::shared_ptr<Player> &b) {
+		if (a->GetOVR() != b->GetOVR()) return a->GetOVR() > b->GetOVR();
+		return a->GetId() < b->GetId();
+	});
+
+	const int32_t count = std::min<int32_t>(max_results, static_cast<int32_t>(matches.size()));
+	for (int32_t i = 0; i < count; ++i) {
+		out.append(_player_to_dict(matches[i]));
+	}
+	return out;
+}
+
+int32_t CareerState::_pick_default_captain_id(const Team &team) const {
+	const auto &xi = team.GetStartingXI();
+	int32_t best_id = -1;
+	int best_ovr = -1;
+	for (const auto &starter : xi) {
+		if (!starter) continue;
+		if (starter->GetOVR() > best_ovr) {
+			best_ovr = starter->GetOVR();
+			best_id = starter->GetId();
+		}
+	}
+	if (best_id < 0) {
+		for (const auto &p : team.GetRoster()) {
+			if (!p) continue;
+			if (p->GetOVR() > best_ovr) {
+				best_ovr = p->GetOVR();
+				best_id = p->GetId();
+			}
+		}
+	}
+	return best_id;
+}
+
+void CareerState::_refresh_club_captain_after_lineup_change(int32_t p_club_id) {
+	auto club_it = _clubs.find(p_club_id);
+	if (club_it == _clubs.end() || !club_it->second) return;
+	const Team &team = *club_it->second;
+
+	if (_manual_captain_clubs.count(p_club_id) > 0) {
+		auto cap_it = _captain_by_club.find(p_club_id);
+		if (cap_it != _captain_by_club.end() && cap_it->second > 0 && team.HasPlayer(cap_it->second)) {
+			return; // Preserve explicit manual captain choice
+		}
+		_manual_captain_clubs.erase(p_club_id);
+	}
+	_captain_by_club[p_club_id] = _pick_default_captain_id(team);
+}
+
+void CareerState::_recalculate_weekly_wage_bill() {
+	int64_t total = 0;
+	auto it = _clubs.find(_managed_club_id);
+	if (it != _clubs.end() && it->second) {
+		for (const auto &p : it->second->GetRoster()) {
+			if (p) total += p->GetWage();
+		}
+	}
+	_finances.weekly_wage_bill = total;
+}
+
+bool CareerState::update_player_contract(int32_t p_player_id, int32_t p_contract_years, int64_t p_weekly_wage) {
+	auto it = _players_by_id.find(p_player_id);
+	if (it == _players_by_id.end() || !it->second) return false;
+	std::shared_ptr<Player> p = it->second;
+
+	// Phase 5J / 7F: Enforce age-37 maximum contract duration rule
+	int max_years_for_age = std::max(1, 37 - p->GetAge());
+	int clamped_years = std::clamp<int>(p_contract_years, 1, std::min(5, max_years_for_age));
+	p->SetContractYears(clamped_years);
+
+	if (p_weekly_wage > 0) {
+		p->SetWage(p_weekly_wage);
+	}
+
+	const int32_t cid = p->GetClubId();
+	if (cid == _managed_club_id) {
+		_recalculate_weekly_wage_bill();
+		emit_signal("balance_changed", _finances.total_balance, _finances.transfer_budget, _finances.wage_budget);
+	}
+	if (cid > 0) {
+		emit_signal("squad_updated", cid);
+	}
+	return true;
 }
 
 bool CareerState::is_promo_code_redeemed(const String &p_code) const {
@@ -1562,6 +1713,7 @@ Dictionary CareerState::_player_to_dict(const std::shared_ptr<Player> &p) const 
 
 	auto cap_it = _captain_by_club.find(cid);
 	d["is_captain"] = (cap_it != _captain_by_club.end() && cap_it->second == pid);
+	d["is_locked"] = _is_player_locked(p);
 
 	auto club_it = _clubs.find(cid);
 	if (club_it != _clubs.end() && club_it->second) {
@@ -1601,9 +1753,11 @@ bool CareerState::start_new_career(int32_t p_club_id, const String &p_manager_na
 	_club_id_by_name_lower.clear();
 	_club_id_by_csv_id.clear();
 	_former_tuesday_league_club_ids.clear();
+	_former_tuesday_league_player_ids.clear();
 	_ucl_participant_ids.clear();
 	_former_tuesday_league_club_ids.insert(CLUB_ID_11A7);
 	_captain_by_club.clear();
+	_manual_captain_clubs.clear();
 	_players_by_id.clear();
 	_fixtures.clear();
 	_standings.clear();
@@ -1812,7 +1966,13 @@ bool CareerState::start_new_career(int32_t p_club_id, const String &p_manager_na
 			p_ptr->SetCondition(100);
 			p_ptr->SetMorale(85);
 			p_ptr->SetWage(src.wage > 0 ? src.wage : std::max<int64_t>(1500, static_cast<int64_t>(p_ptr->GetOVR()) * 850));
-			p_ptr->SetContractYears(3);
+			p_ptr->SetContractYears(src.contract_years > 0 ? src.contract_years : 3);
+
+			std::string raw_src_league = src.league.strip_edges().utf8().get_data();
+			if ((parent_cid > 0 && _former_tuesday_league_club_ids.count(parent_cid) > 0) ||
+				is_11a7_identity(parent_cid, p_club) || is_tuesday_league_label(raw_src_league)) {
+				_former_tuesday_league_player_ids.insert(pid);
+			}
 
 						if (is_below_debut) {
 				if (meets_youth_req && parent_cid == chosen_id) {
@@ -1860,16 +2020,7 @@ bool CareerState::start_new_career(int32_t p_club_id, const String &p_manager_na
 			team->AddPlayer(filler);
 		}
 		auto_pick_best_xi_for_formation(*team, team->Formation);
-
-		const auto &xi = team->GetStartingXI();
-		int default_captain = (!xi.empty() && xi[0]) ? xi[0]->GetId() : -1;
-		for (const auto &starter : xi) {
-			if (starter && starter->GetPosition() != Position::GK) {
-				default_captain = starter->GetId();
-				break;
-			}
-		}
-		_captain_by_club[team->GetId()] = default_captain;
+		_captain_by_club[team->GetId()] = _pick_default_captain_id(*team);
 	}
 
 	_manager.preferred_formation = _clubs[_managed_club_id]->Formation;
@@ -1898,40 +2049,12 @@ bool CareerState::start_new_career(int32_t p_club_id, const String &p_manager_na
 		? static_cast<int64_t>(managed_team->GetBudget())
 		: static_cast<int64_t>(std::max(10000000.0, _finances.total_balance * 0.35));
 	_finances.wage_budget = managed_team->WageBudget > 0 ? managed_team->WageBudget : 650000;
-	_finances.weekly_wage_bill = 0;
-	for (const auto &p : managed_team->GetRoster()) {
-		if (p) _finances.weekly_wage_bill += p->GetWage();
-	}
+	_recalculate_weekly_wage_bill();
 
-	struct YouthSeed {
-		const char *name;
-		Position pos;
-		int ovr_seed;
-		int pot;
-	};
-	YouthSeed youth_seeds[6] = {
-		{ "Nguyen Van Son", Position::GK, 62, 86 },
-		{ "Doan Van Tuan", Position::CB, 64, 88 },
-		{ "Tran Hoang Long", Position::LB, 63, 85 },
-		{ "Pham Duc Huy", Position::CM, 66, 90 },
-		{ "Le Minh Quang", Position::CAM, 67, 92 },
-		{ "Nguyen Tien Phat", Position::ST, 65, 89 }
-	};
-
-	for (const auto &ys : youth_seeds) {
-		int y_id = _next_player_id++;
-		PlayerAttributes attrs{ ys.ovr_seed, ys.ovr_seed, ys.ovr_seed, ys.ovr_seed, ys.ovr_seed, ys.ovr_seed, 75 };
-		auto prospect = std::make_shared<Player>(ys.name, ys.pos, attrs, 15, ys.pot, 16, 37);
-		prospect->SetId(y_id);
-		prospect->SetStamina(75);
-		prospect->SetClubId(-1);
-		prospect->SetCondition(100);
-		prospect->SetMorale(90);
-		prospect->SetWage(500);
-		prospect->SetContractYears(2);
-
-		_players_by_id[y_id] = prospect;
-		_youth_academy->AddYouthPlayer(prospect);
+	// Phase 5J: Top up Youth Academy automatically to at least 9 prospects with club-appropriate names (OVR 65-68)
+	int gen_idx = 0;
+	while (_youth_academy && _youth_academy->GetYouthRoster().size() < 9) {
+		_create_generated_youth_prospect(managed_team->Country, gen_idx++, 65, 68, true);
 	}
 
 	_youth_academy->HireCoach(Coach{ "Tran Van Phuc", 75, 4500.0, "Attacking" });
@@ -1946,6 +2069,7 @@ bool CareerState::start_new_career(int32_t p_club_id, const String &p_manager_na
 		", your 2006/07 career begins on 15 July 2006 in " + String(managed_team->League.c_str()) + ".",
 		"schedule", _managed_club_id);
 
+	_recalculate_weekly_wage_bill();
 	_career_active = true;
 
 	emit_signal("date_changed", get_current_date_iso());
@@ -2020,6 +2144,7 @@ void CareerState::_simulate_ai_fixtures_for_current_date() {
 }
 
 void CareerState::_process_weekly_progression() {
+	_recalculate_weekly_wage_bill();
 	int64_t coach_salaries = _youth_academy ? static_cast<int64_t>(_youth_academy->GetTotalWeeklySalaries()) : 0;
 	_finances.total_balance -= (_finances.weekly_wage_bill + coach_salaries);
 	if (_finances.total_balance < 0) {
@@ -2078,6 +2203,27 @@ void CareerState::_process_annual_rollover() {
 		emit_signal("youth_updated");
 	}
 	_evaluate_hidden_youth_prospects();
+
+	// Notify manager if any senior squad contracts have reached expiry (0 years remaining)
+	auto managed_it = _clubs.find(_managed_club_id);
+	if (managed_it != _clubs.end() && managed_it->second) {
+		int expiring_count = 0;
+		std::string expiring_names;
+		for (const auto &p : managed_it->second->GetRoster()) {
+			if (p && p->GetContractYears() <= 0) {
+				if (expiring_count > 0) expiring_names += ", ";
+				if (expiring_count < 4) expiring_names += p->GetName();
+				expiring_count++;
+			}
+		}
+		if (expiring_count > 0) {
+			std::string suffix = expiring_count > 4 ? (" (+" + std::to_string(expiring_count - 4) + " more)") : "";
+			push_inbox_message("BOARD", "Contract Expiry Alert",
+				String::num_int64(expiring_count) + " player(s) have reached 0 years remaining on their contract: " +
+				String((expiring_names + suffix).c_str()) + ".",
+				"squad", _managed_club_id);
+		}
+	}
 
 	// Regenerate new season schedule (July Friendlies + Mid-August to May League Fixtures)
 	_generate_season_fixtures(_season_start_year);
@@ -2552,6 +2698,7 @@ bool CareerState::set_starting_xi(int32_t p_club_id, const PackedInt32Array &p_x
 
 	roster = std::move(reordered);
 	team->SetStartingXI(new_xi);
+	_refresh_club_captain_after_lineup_change(p_club_id);
 
 	emit_signal("squad_updated", p_club_id);
 	return true;
@@ -2601,6 +2748,7 @@ bool CareerState::swap_squad_players(int32_t p_club_id, int32_t p_player_a_id, i
 	}
 
 	team->SetStartingXI(new_xi);
+	_refresh_club_captain_after_lineup_change(p_club_id);
 
 	emit_signal("squad_updated", p_club_id);
 	return true;
@@ -2612,6 +2760,7 @@ bool CareerState::set_club_captain(int32_t p_club_id, int32_t p_player_id) {
 	if (!club_it->second->HasPlayer(p_player_id)) return false;
 
 	_captain_by_club[p_club_id] = p_player_id;
+	_manual_captain_clubs.insert(p_club_id);
 	emit_signal("squad_updated", p_club_id);
 	return true;
 }
@@ -2757,10 +2906,7 @@ bool CareerState::fire_youth_coach(int32_t p_coach_index) {
 	return true;
 }
 
-Dictionary CareerState::scout_youth_prospect() {
-	Dictionary empty;
-	if (!_youth_academy || _youth_academy->GetYouthRoster().size() >= 12) return empty;
-
+void CareerState::_select_youth_name_pool(const std::string &country_raw, const char **&out_first, const char **&out_last) {
 	static const char *GENERIC_FIRST[] = { "Alex", "Jordan", "Taylor", "Morgan", "Casey", "Jamie", "Riley", "Cameron" };
 	static const char *GENERIC_LAST[] = { "Miller", "Wilson", "Martin", "Clark", "Walker", "Young", "Hall", "Allen" };
 	static const char *EN_FIRST[] = { "Oliver", "Jack", "Harry", "George", "Charlie", "Thomas", "Jacob", "Oscar" };
@@ -2775,50 +2921,99 @@ Dictionary CareerState::scout_youth_prospect() {
 	static const char *FR_LAST[] = { "Martin", "Bernard", "Dubois", "Thomas", "Robert", "Richard", "Petit", "Durand" };
 	static const char *BR_FIRST[] = { "Gabriel", "Lucas", "Matheus", "Pedro", "Rafael", "Guilherme", "Enzo", "Joao" };
 	static const char *BR_LAST[] = { "Silva", "Santos", "Oliveira", "Souza", "Costa", "Pereira", "Rodrigues", "Almeida" };
+	static const char *NL_FIRST[] = { "Daan", "Sem", "Lucas", "Bram", "Thijs", "Luuk", "Mees", "Jesse" };
+	static const char *NL_LAST[] = { "De Jong", "Jansen", "De Vries", "Van Dijk", "Bakker", "Visser", "Smit", "Meijer" };
+	static const char *TR_FIRST[] = { "Emre", "Arda", "Kerem", "Yusuf", "Can", "Mert", "Burak", "Eren" };
+	static const char *TR_LAST[] = { "Yilmaz", "Kaya", "Demir", "Celik", "Sahin", "Yildiz", "Aydin", "Ozturk" };
+	static const char *RU_FIRST[] = { "Artem", "Ivan", "Dmitry", "Maxim", "Sergey", "Nikita", "Andrey", "Kirill" };
+	static const char *RU_LAST[] = { "Ivanov", "Smirnov", "Kuznetsov", "Popov", "Sokolov", "Morozov", "Volkov", "Petrov" };
+	static const char *SCAND_FIRST[] = { "Mikkel", "Emil", "Kasper", "Lukas", "Oskar", "Filip", "Henrik", "Viktor" };
+	static const char *SCAND_LAST[] = { "Nielsen", "Jensen", "Hansen", "Johansson", "Andersson", "Lindqvist", "Berg", "Solberg" };
 	static const char *VN_FIRST[] = { "Minh", "Quang", "Duc", "Anh", "Tuan", "Bao", "Khanh", "Huy" };
 	static const char *VN_LAST[] = { "Nguyen", "Tran", "Le", "Pham", "Hoang", "Vo", "Dang", "Bui" };
-	static const Position POSITIONS[] = { Position::GK, Position::CB, Position::LB, Position::CM, Position::CAM, Position::ST };
 
-	const char **first_names = GENERIC_FIRST;
-	const char **last_names = GENERIC_LAST;
-	auto managed_it = _clubs.find(_managed_club_id);
-	if (managed_it != _clubs.end() && managed_it->second) {
-		std::string country = to_lower_str(managed_it->second->Country);
-		if (country.find("england") != std::string::npos || country.find("united kingdom") != std::string::npos) {
-			first_names = EN_FIRST; last_names = EN_LAST;
-		} else if (country.find("spain") != std::string::npos) {
-			first_names = ES_FIRST; last_names = ES_LAST;
-		} else if (country.find("italy") != std::string::npos) {
-			first_names = IT_FIRST; last_names = IT_LAST;
-		} else if (country.find("germany") != std::string::npos) {
-			first_names = DE_FIRST; last_names = DE_LAST;
-		} else if (country.find("france") != std::string::npos) {
-			first_names = FR_FIRST; last_names = FR_LAST;
-		} else if (country.find("brazil") != std::string::npos || country.find("portugal") != std::string::npos) {
-			first_names = BR_FIRST; last_names = BR_LAST;
-		} else if (country.find("vietnam") != std::string::npos) {
-			first_names = VN_FIRST; last_names = VN_LAST;
-		}
+	out_first = GENERIC_FIRST;
+	out_last = GENERIC_LAST;
+	std::string country = to_lower_str(country_raw);
+	if (country.find("england") != std::string::npos || country.find("united kingdom") != std::string::npos ||
+		country.find("scotland") != std::string::npos || country.find("united states") != std::string::npos ||
+		country.find("canada") != std::string::npos) {
+		out_first = EN_FIRST; out_last = EN_LAST;
+	} else if (country.find("spain") != std::string::npos || country.find("argentina") != std::string::npos ||
+		country.find("uruguay") != std::string::npos) {
+		out_first = ES_FIRST; out_last = ES_LAST;
+	} else if (country.find("italy") != std::string::npos) {
+		out_first = IT_FIRST; out_last = IT_LAST;
+	} else if (country.find("germany") != std::string::npos || country.find("austria") != std::string::npos ||
+		country.find("switzerland") != std::string::npos) {
+		out_first = DE_FIRST; out_last = DE_LAST;
+	} else if (country.find("france") != std::string::npos || country.find("belgium") != std::string::npos) {
+		out_first = FR_FIRST; out_last = FR_LAST;
+	} else if (country.find("brazil") != std::string::npos || country.find("portugal") != std::string::npos) {
+		out_first = BR_FIRST; out_last = BR_LAST;
+	} else if (country.find("netherlands") != std::string::npos) {
+		out_first = NL_FIRST; out_last = NL_LAST;
+	} else if (country.find("turkey") != std::string::npos) {
+		out_first = TR_FIRST; out_last = TR_LAST;
+	} else if (country.find("russia") != std::string::npos || country.find("ukraine") != std::string::npos ||
+		country.find("poland") != std::string::npos || country.find("croatia") != std::string::npos) {
+		out_first = RU_FIRST; out_last = RU_LAST;
+	} else if (country.find("denmark") != std::string::npos || country.find("norway") != std::string::npos ||
+		country.find("sweden") != std::string::npos) {
+		out_first = SCAND_FIRST; out_last = SCAND_LAST;
+	} else if (country.find("vietnam") != std::string::npos) {
+		out_first = VN_FIRST; out_last = VN_LAST;
 	}
-	int seed = _next_player_id + (_day * 17) + (_month * 31);
-	std::string full_name = std::string(first_names[seed % 8]) + " " + last_names[(seed / 3) % 8];
-	Position pos = POSITIONS[seed % 6];
+}
 
-	int base_ovr = std::clamp(56 + (_youth_academy->FacilityLevel * 2) + (seed % 5), 52, 70);
-	int pot = std::clamp(78 + (_youth_academy->AcademyLevel * 3) + (seed % 6), base_ovr + 10, 95);
+std::shared_ptr<Player> CareerState::_create_generated_youth_prospect(const std::string &country_raw, int seed_offset, int min_ovr, int max_ovr, bool add_to_managed_academy) {
+	static const Position POSITIONS[] = { Position::GK, Position::CB, Position::LB, Position::CM, Position::CAM, Position::ST };
+	const char **first_names = nullptr;
+	const char **last_names = nullptr;
+	_select_youth_name_pool(country_raw, first_names, last_names);
 
 	int y_id = _next_player_id++;
-	PlayerAttributes attrs{ base_ovr, base_ovr, base_ovr, base_ovr, base_ovr, base_ovr };
-	auto prospect = std::make_shared<Player>(full_name, pos, attrs, 15, pot, 16, 37);
+	int seed = y_id + (seed_offset * 13) + (_day * 17) + (_month * 31);
+	std::string full_name = std::string(first_names[seed % 8]) + " " + last_names[(seed / 3) % 8];
+	Position pos = POSITIONS[(y_id + seed_offset) % 6];
+
+	int span = std::max(1, max_ovr - min_ovr + 1);
+	int base_ovr = std::clamp(min_ovr + (seed % span), min_ovr, max_ovr);
+	int pot = std::clamp(base_ovr + 14 + (seed % 8), std::min(95, base_ovr + 10), 95);
+	int age = 15 + (seed % 2); // 15-16, below debut age 17 so PlayerStatus::YouthAcademy holds
+
+	PlayerAttributes attrs{ base_ovr, base_ovr, base_ovr, base_ovr, base_ovr, base_ovr, 75 };
+	auto prospect = std::make_shared<Player>(full_name, pos, attrs, age, pot, 17, 37);
 	prospect->SetId(y_id);
+	prospect->SetStamina(75);
 	prospect->SetClubId(-1);
+	if (!country_raw.empty() && country_raw != "Unknown") {
+		prospect->SetNationality(country_raw);
+	}
 	prospect->SetCondition(100);
 	prospect->SetMorale(90);
 	prospect->SetWage(500);
 	prospect->SetContractYears(2);
 
 	_players_by_id[y_id] = prospect;
-	_youth_academy->AddYouthPlayer(prospect);
+	if (add_to_managed_academy && _youth_academy) {
+		_youth_academy->AddYouthPlayer(prospect);
+	}
+	return prospect;
+}
+
+Dictionary CareerState::scout_youth_prospect() {
+	Dictionary empty;
+	if (!_youth_academy || _youth_academy->GetYouthRoster().size() >= 12) return empty;
+
+	std::string country;
+	auto managed_it = _clubs.find(_managed_club_id);
+	if (managed_it != _clubs.end() && managed_it->second) {
+		country = managed_it->second->Country;
+	}
+	int base_min = std::clamp(56 + (_youth_academy->FacilityLevel * 2), 52, 66);
+	int base_max = std::clamp(base_min + 4 + (_youth_academy->AcademyLevel), base_min, 70);
+	auto prospect = _create_generated_youth_prospect(country, static_cast<int>(_youth_academy->GetYouthRoster().size()), base_min, base_max, true);
 
 	emit_signal("youth_updated");
 	return _player_to_dict(prospect);
@@ -3350,6 +3545,14 @@ bool CareerState::save_career(const String &p_slot_name) {
 	for (int32_t cid : _former_tuesday_league_club_ids) former_tl_ids.append(cid);
 	root["former_tuesday_league_club_ids"] = former_tl_ids;
 
+	PackedInt32Array former_tl_pids;
+	for (int32_t pid : _former_tuesday_league_player_ids) former_tl_pids.append(pid);
+	root["former_tuesday_league_player_ids"] = former_tl_pids;
+
+	PackedInt32Array manual_cap_cids;
+	for (int32_t cid : _manual_captain_clubs) manual_cap_cids.append(cid);
+	root["manual_captain_club_ids"] = manual_cap_cids;
+
 	PackedInt32Array ucl_ids;
 	for (int32_t cid : _ucl_participant_ids) ucl_ids.append(cid);
 	root["ucl_participant_ids"] = ucl_ids;
@@ -3676,9 +3879,11 @@ bool CareerState::load_career(const String &p_slot_name) {
 	_club_id_by_name_lower.clear();
 	_club_id_by_csv_id.clear();
 	_former_tuesday_league_club_ids.clear();
+	_former_tuesday_league_player_ids.clear();
 	_ucl_participant_ids.clear();
 	_former_tuesday_league_club_ids.insert(CLUB_ID_11A7);
 	_captain_by_club.clear();
+	_manual_captain_clubs.clear();
 	_players_by_id.clear();
 	_fixtures.clear();
 	_standings.clear();
@@ -3747,6 +3952,18 @@ bool CareerState::load_career(const String &p_slot_name) {
 		PackedInt32Array saved_ftl = root["former_tuesday_league_club_ids"];
 		for (int i = 0; i < saved_ftl.size(); ++i) {
 			if (saved_ftl[i] > 0) _former_tuesday_league_club_ids.insert(saved_ftl[i]);
+		}
+	}
+	if (root.has("former_tuesday_league_player_ids")) {
+		PackedInt32Array saved_ftlp = root["former_tuesday_league_player_ids"];
+		for (int i = 0; i < saved_ftlp.size(); ++i) {
+			if (saved_ftlp[i] > 0) _former_tuesday_league_player_ids.insert(saved_ftlp[i]);
+		}
+	}
+	if (root.has("manual_captain_club_ids")) {
+		PackedInt32Array saved_mc = root["manual_captain_club_ids"];
+		for (int i = 0; i < saved_mc.size(); ++i) {
+			if (saved_mc[i] > 0) _manual_captain_clubs.insert(saved_mc[i]);
 		}
 	}
 
@@ -3854,6 +4071,8 @@ bool CareerState::load_career(const String &p_slot_name) {
 
 			if (cd.has("captain_id")) {
 				_captain_by_club[cid] = cd["captain_id"];
+			} else {
+				_captain_by_club[cid] = _pick_default_captain_id(*team);
 			}
 
 			PackedInt32Array roster_ids = cd.get("roster_ids", PackedInt32Array());
@@ -3861,6 +4080,9 @@ bool CareerState::load_career(const String &p_slot_name) {
 				int pid = roster_ids[k];
 				if (_players_by_id.find(pid) != _players_by_id.end()) {
 					team->AddPlayer(_players_by_id[pid]);
+					if (_former_tuesday_league_club_ids.count(cid) > 0 || is_11a7_identity(cid, cname)) {
+						_former_tuesday_league_player_ids.insert(pid);
+					}
 				}
 			}
 
@@ -4072,6 +4294,7 @@ bool CareerState::load_career(const String &p_slot_name) {
 		}
 	}
 
+	_recalculate_weekly_wage_bill();
 	_career_active = true;
 
 	emit_signal("career_loaded", slot_clean);

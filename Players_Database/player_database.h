@@ -44,6 +44,7 @@ struct PlayerRecord {
     std::vector<String> playstyles;
     int64_t price = 500000;
     int64_t wage = 5000;
+    int contract_years = 3;
     int stamina = 75;
 
     // Outfield attributes

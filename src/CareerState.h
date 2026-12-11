@@ -148,6 +148,7 @@ private:
 	std::vector<std::shared_ptr<Player>> _hidden_youth_prospects;
 	std::unordered_map<int32_t, std::unique_ptr<Team>> _clubs;
 	std::unordered_map<int32_t, int32_t> _captain_by_club;
+	std::unordered_set<int32_t> _manual_captain_clubs;
 	std::unordered_map<int32_t, std::shared_ptr<Player>> _players_by_id;
 	int32_t _next_player_id = 1;
 
@@ -156,6 +157,7 @@ private:
 	std::unordered_map<std::string, int32_t> _club_id_by_name_lower;
 	std::unordered_map<int32_t, int32_t> _club_id_by_csv_id;
 	std::unordered_set<int32_t> _former_tuesday_league_club_ids;
+	std::unordered_set<int32_t> _former_tuesday_league_player_ids;
 	std::vector<int32_t> _ucl_participant_ids;
 	std::unordered_set<std::string> _redeemed_codes;
 	bool _tuesday_league_unlocked = false;
@@ -163,6 +165,12 @@ private:
 	void _save_unlock_persistence() const;
 	bool _is_club_locked(int32_t p_club_id, const std::string &club_name, const std::string &league_name) const;
 	bool _is_club_or_league_locked(const std::string &club_name, const std::string &league_name) const;
+	bool _is_player_locked(const std::shared_ptr<Player> &p) const;
+	int32_t _pick_default_captain_id(const Team &team) const;
+	void _refresh_club_captain_after_lineup_change(int32_t p_club_id);
+	void _recalculate_weekly_wage_bill();
+	static void _select_youth_name_pool(const std::string &country_raw, const char **&out_first, const char **&out_last);
+	std::shared_ptr<Player> _create_generated_youth_prospect(const std::string &country_raw, int seed_offset, int min_ovr, int max_ovr, bool add_to_managed_academy);
 	static std::string _normalize_club_key(const String &p_club_name);
 	static std::string _normalize_league_name(const std::string &p_league_name);
 	int32_t _compute_starting_xi_ovr(const Team *p_team) const;
@@ -202,6 +210,11 @@ public:
 	// --- Career Bootstrap & Time Progression ---
 	bool start_new_career(int32_t p_club_id, const String &p_manager_name, int32_t p_start_year = 2006);
 	TypedArray<Dictionary> get_leagues_and_clubs() const;
+	TypedArray<Dictionary> get_browsable_clubs() const;
+	TypedArray<Dictionary> search_players(const String &p_query = "", const String &p_position = "", int32_t p_min_ovr = 0, int32_t p_limit = 50) const;
+	bool is_club_locked(int32_t p_club_id) const;
+	bool is_player_locked(int32_t p_player_id) const;
+	bool update_player_contract(int32_t p_player_id, int32_t p_contract_years, int64_t p_weekly_wage = -1);
 	bool is_promo_code_redeemed(const String &p_code) const;
 	bool is_tuesday_league_unlocked() const { return _tuesday_league_unlocked; }
 	Dictionary redeem_promo_code(const String &p_code);

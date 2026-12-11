@@ -326,6 +326,7 @@ bool PlayerDatabase::load_players_from_csv(const String &csv_path) {
     const int col_ps3        = find_col(headers, { "playstyle 3", "playstyle3", "playstyle_3" }, -1);
     const int col_price      = find_col(headers, { "price", "value", "marketvalue" }, -1);
     const int col_wage       = find_col(headers, { "wage", "salary" }, -1);
+    const int col_contract   = find_col(headers, { "contract", "contractyears", "contract_years", "years" }, -1);
     const int col_stamina    = find_col(headers, { "stamina", "sta" }, -1);
 
     // Outfield attributes
@@ -369,6 +370,7 @@ bool PlayerDatabase::load_players_from_csv(const String &csv_path) {
         p.position = get_str(row, col_pos, "CM").to_upper();
         p.price = get_i64(row, col_price, 500000);
         p.wage = get_i64(row, col_wage, 5000);
+        p.contract_years = std::clamp(get_int(row, col_contract, 3), 0, 10);
         p.stamina = std::clamp(get_int(row, col_stamina, 75), 1, 99);
 
         // Parse Playstyles (single column or Playstyle 1..3)
@@ -530,6 +532,7 @@ Dictionary PlayerDatabase::player_to_dict(const PlayerRecord &p) const {
     d["playstyles"] = ps_arr;
     d["price"] = p.price;
     d["wage"] = p.wage;
+    d["contract_years"] = p.contract_years;
     d["stamina"] = p.stamina;
 
     const bool is_gk = (p.position == "GK");
