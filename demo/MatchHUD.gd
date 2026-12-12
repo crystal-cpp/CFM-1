@@ -1,7 +1,6 @@
 class_name MatchHUD
 extends Control
 
-signal skip_requested
 signal next_match_requested
 signal tactic_screen_opened
 signal tactic_screen_closed
@@ -39,7 +38,6 @@ var _nearest_def_button: Button
 # Bottom Live Commentary Bar
 var _bottom_bar: PanelContainer
 var _tactic_button: Button
-var _skip_button: Button
 var _commentary_label: Label
 
 var _tactical_screen: TacticalScreen
@@ -51,7 +49,6 @@ var _kickoff_label: Label
 var _fulltime_panel: PanelContainer
 var _fulltime_score_label: Label
 var _fulltime_stats_label: Label
-var _fulltime_progress_label: Label
 var _next_match_button: Button
 
 var _commentary_history: PackedStringArray = PackedStringArray()
@@ -515,13 +512,6 @@ func _build_ui() -> void:
 	_commentary_label.add_theme_font_size_override("font_size", 15)
 	comm_vbox.add_child(_commentary_label)
 
-	_skip_button = Button.new()
-	_skip_button.text = "Skip (1)"
-	_skip_button.custom_minimum_size = Vector2(104, 48)
-	_skip_button.focus_mode = Control.FOCUS_NONE
-	_skip_button.pressed.connect(func() -> void: emit_signal("skip_requested"))
-	bot_hbox.add_child(_skip_button)
-
 	_tactic_button = Button.new()
 	_tactic_button.text = "TACTIC"
 	_tactic_button.custom_minimum_size = Vector2(132, 48)
@@ -612,13 +602,6 @@ func _build_ui() -> void:
 	_fulltime_stats_label.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(_fulltime_stats_label)
 
-	_fulltime_progress_label = Label.new()
-	_fulltime_progress_label.text = "Skip Available: 0 | Manual Matches: 0/5"
-	_fulltime_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_fulltime_progress_label.add_theme_color_override("font_color", Color(0.75, 0.82, 0.92))
-	_fulltime_progress_label.add_theme_font_size_override("font_size", 13)
-	vbox.add_child(_fulltime_progress_label)
-
 	_next_match_button = Button.new()
 	_next_match_button.text = "Play Next Match [R]"
 	_next_match_button.custom_minimum_size = Vector2(200, 44)
@@ -631,7 +614,7 @@ func _build_ui() -> void:
 	var pri_bg := Color(0.06, 0.45, 0.32, 0.95)
 	var pri_bd := Color(0.15, 0.92, 0.58, 0.90)
 
-	for b in [_pause_btn, _speed_1x_btn, _speed_2x_btn, _speed_4x_btn, _nearest_def_button, _slide_tackle_btn, _skip_button]:
+	for b in [_pause_btn, _speed_1x_btn, _speed_2x_btn, _speed_4x_btn, _nearest_def_button, _slide_tackle_btn]:
 		_style_hud_btn(b, sec_bg, sec_bd)
 
 	_style_hud_btn(_gk_rush_btn, Color(0.65, 0.44, 0.10, 0.95), Color(0.95, 0.72, 0.22, 0.90))
@@ -935,17 +918,9 @@ func refresh_all() -> void:
 			int(st.get("away_tackles", 0)), int(st.get("away_interceptions", 0)), int(st.get("away_saves", 0))
 		]
 
-	_update_skip_button()
 	_update_chance_controls()
 
 
-
-func _update_skip_button() -> void:
-	if not is_instance_valid(match_engine) or not _skip_button:
-		return
-	var tokens: int = match_engine.get_skip_tokens()
-	_skip_button.text = "Skip (%d)" % tokens
-	_skip_button.disabled = not match_engine.can_skip_match()
 
 # Toast UI was removed to keep the bottom edge of the pitch clear.
 # Keep this no-op wrapper so existing match-event callers remain compatible.
@@ -1063,11 +1038,6 @@ func show_fulltime_summary(final_home: int, final_away: int) -> void:
 			st.get("home_tackles", 0), st.get("home_interceptions", 0), st.get("home_saves", 0),
 			st.get("away_tackles", 0), st.get("away_interceptions", 0), st.get("away_saves", 0)
 		]
-
-	if _fulltime_progress_label and is_instance_valid(match_engine):
-		var played: int = match_engine.get_manual_matches_played()
-		var tokens: int = match_engine.get_skip_tokens()
-		_fulltime_progress_label.text = "Skip Tokens: %d  |  Token Progress: %d / 5 Manual Matches" % [tokens, played % 5]
 
 	if _fulltime_panel:
 		_fulltime_panel.visible = true
