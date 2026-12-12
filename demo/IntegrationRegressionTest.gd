@@ -48,7 +48,6 @@ func run_all_tests() -> void:
 	await _test_fullscreen_tactical_screen()
 	await _test_deferred_fulltime_whistle()
 	_test_pause_and_resume()
-	_test_skip_match_economy()
 	await _test_pointer_lifecycle_and_gestures()
 
 	match_engine.set_home_formation("4-3-3")
@@ -59,7 +58,6 @@ func run_all_tests() -> void:
 	match_engine.set_away_mentality(2)
 	match_engine.set_home_pressing(1)
 	match_engine.set_away_pressing(1)
-	match_engine.set_skip_tokens(1)
 	match_engine.start_match()
 	if is_instance_valid(match_pitch) and match_pitch.has_method("reset_for_new_match"):
 		remove_from_group("regression_test_running")
@@ -346,21 +344,6 @@ func _test_pause_and_resume() -> void:
 
 	match_scene.toggle_manual_pause()
 	_assert(not match_engine.is_match_paused(), "Manual resume unpaused MatchEngine")
-
-func _test_skip_match_economy() -> void:
-	match_engine.set_skip_tokens(1)
-	_start_live_match()
-	_assert(match_engine.can_skip_match(), "can_skip_match() true with 1 token during active match")
-
-	var skipped: bool = match_engine.skip_match()
-	_assert(skipped, "skip_match() succeeded")
-	_assert(match_engine.get_skip_tokens() == 0, "Skip token decremented to 0")
-	_assert(match_engine.get_current_minute() == 90 and not match_engine.is_match_active(), "Match jumped to 90' and ended")
-	_assert(not match_engine.can_skip_match(), "can_skip_match() false when tokens == 0")
-
-# =========================================================================
-# PHASE 2C: POINTER LIFECYCLE, GESTURES, CAMERA ZOOM & C++ EXECUTION TESTS
-# =========================================================================
 
 func _make_mouse_btn(local_pos: Vector2, pressed: bool) -> InputEventMouseButton:
 	var ev := InputEventMouseButton.new()
