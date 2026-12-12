@@ -73,7 +73,7 @@ func _build_ui() -> void:
 	_stats_grid.add_theme_constant_override("v_separation", 6)
 	left_box.add_child(_stats_grid)
 
-	# Right Column: Fitness & Medical Report
+	# Right Column: Player Fitness & Injuries
 	var right_box := VBoxContainer.new()
 	right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_box.add_theme_constant_override("separation", 8)
@@ -155,12 +155,7 @@ func show_report(summary: Dictionary) -> void:
 		_stats_grid.add_child(mid_lbl)
 		_stats_grid.add_child(r_val)
 
-	# Populate Stamina Drain Report
-	for child: Node in _fitness_list.get_children():
-		child.queue_free()
-
-	
-	# Populate Stamina Drain Report
+	# Populate player stamina
 	for child: Node in _fitness_list.get_children():
 		child.queue_free()
 
@@ -192,7 +187,7 @@ func show_report(summary: Dictionary) -> void:
 		_fitness_list.add_child(lbl)
 
 
-	# Populate Medical Report
+	# Populate injury details
 	for child: Node in _injury_list.get_children():
 		child.queue_free()
 
