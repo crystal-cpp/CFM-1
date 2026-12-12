@@ -484,7 +484,7 @@ void CareerState::_bind_methods() {
 
 	// MatchEngine Handoff & Post-Match Commit
 	ClassDB::bind_method(D_METHOD("prepare_next_match_payload", "engine"), &CareerState::prepare_next_match_payload);
-	ClassDB::bind_method(D_METHOD("commit_match_result", "engine"), &CareerState::commit_match_result);
+	ClassDB::bind_method(D_METHOD("commit_match_result", "engine", "fixture_id"), &CareerState::commit_match_result, DEFVAL(-1));
 
 	// Event-Driven News / Inbox
 	ClassDB::bind_method(D_METHOD("push_inbox_message", "category", "title", "body", "action_route", "target_entity_id"),
@@ -3170,18 +3170,38 @@ bool CareerState::prepare_next_match_payload(MatchEngine *p_engine) const {
 	return true;
 }
 
-bool CareerState::commit_match_result(MatchEngine *p_engine) {
+bool CareerState::commit_match_result(MatchEngine *p_engine, int32_t p_fixture_id) {
 	if (!p_engine) return false;
 
-	Dictionary fix_dict = get_next_fixture();
-	if (fix_dict.is_empty()) return false;
+	int32_t fix_id = p_fixture_id;
+	if (fix_id <= 0) {
+		Dictionary next_fixture = get_next_fixture();
+		if (next_fixture.is_empty()) return false;
+		fix_id = static_cast<int32_t>(next_fixture.get("fixture_id", -1));
+	}
+	if (fix_id <= 0) return false;
 
-	int fix_id = fix_dict["fixture_id"];
-	int home_score = p_engine->get_home_score();
-	int away_score = p_engine->get_away_score();
+	const int32_t engine_home_id = p_engine->get_home_club_id();
+	const int32_t engine_away_id = p_engine->get_away_club_id();
+	const int home_score = p_engine->get_home_score();
+	const int away_score = p_engine->get_away_score();
+	bool committed = false;
 
 	for (auto &fix : _fixtures) {
-		if (fix.fixture_id == fix_id) {
+		if (fix.fixture_id != fix_id) continue;
+		if (fix.played) {
+			UtilityFunctions::push_warning("CareerState: Ignoring duplicate result commit for already-played fixture ", fix_id, ".");
+			return false;
+		}
+		if ((engine_home_id > 0 && engine_home_id != fix.home_club_id) ||
+			(engine_away_id > 0 && engine_away_id != fix.away_club_id)) {
+			UtilityFunctions::printerr("CareerState: Fixture ", fix_id, " does not match MatchEngine HOME/AWAY club IDs.");
+			return false;
+		}
+		if (fix.home_club_id != _managed_club_id && fix.away_club_id != _managed_club_id) {
+			UtilityFunctions::printerr("CareerState: Fixture ", fix_id, " does not belong to the managed club.");
+			return false;
+		}
 			fix.home_goals = home_score;
 			fix.away_goals = away_score;
 			fix.played = true;
@@ -3307,9 +3327,11 @@ bool CareerState::commit_match_result(MatchEngine *p_engine) {
 			push_inbox_message("MATCH", fix.is_friendly ? "Pre-Season Friendly Report" : "Full-Time Match Report",
 				"Final Score: " + String(result_str.c_str()) + ". Gate receipts of $" +
 				String::num_int64(gate_receipts) + " credited.", "schedule", fix_id);
+			committed = true;
 			break;
-		}
 	}
+
+	if (!committed) return false;
 
 	_recalculate_standings();
 	emit_signal("standings_updated");
