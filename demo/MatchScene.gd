@@ -61,8 +61,6 @@ func _ready() -> void:
 		match_engine.restart_state_changed.connect(_on_restart_state_changed)
 
 	if is_instance_valid(hud):
-		if hud.has_signal("skip_requested") and not hud.skip_requested.is_connected(_request_skip_match):
-			hud.skip_requested.connect(_request_skip_match)
 		if hud.has_signal("next_match_requested") and not hud.next_match_requested.is_connected(_request_next_match):
 			hud.next_match_requested.connect(_request_next_match)
 
@@ -198,9 +196,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		add_child(test_5g)
 		test_5g.run_all_5g_tests()
 		test_5g.queue_free()
-		get_viewport().set_input_as_handled()
-	elif key_event.keycode == KEY_S and not modal_blocking and not tactics_open:
-		_request_skip_match()
 		get_viewport().set_input_as_handled()
 	elif key_event.keycode == KEY_R and not modal_blocking and not tactics_open:
 		_request_next_match()
@@ -574,15 +569,6 @@ func _on_post_match_continue(_summary: Dictionary) -> void:
 		shell.visible = true
 		shell.refresh_all_views()
 
-func _request_skip_match() -> void:
-	if not is_instance_valid(match_engine) or not match_engine.is_match_active():
-		return
-	if match_engine.is_chance_active() or match_engine.is_match_paused():
-		return
-
-	if match_engine.can_skip_match():
-		match_engine.skip_match()
-
 func _request_next_match() -> void:
 	if not is_instance_valid(match_engine) or match_engine.is_match_active():
 		return
@@ -661,8 +647,6 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 		var u_home: bool = bool(active_match_context.get("user_is_home", true))
 		am.call("play_fulltime_reaction", final_home, final_away, u_home)
 
-	# MatchEngine::_finish_match() owns the manual-match counter. Do not increment
-	# it here: the old second increment counted every completed match twice.
 	var is_career_fixture: bool = is_instance_valid(career_state) and active_fixture_id > 0 and not active_match_context.is_empty()
 	if is_career_fixture:
 		var committed: bool = career_state.commit_match_result(match_engine, active_fixture_id)
@@ -673,8 +657,60 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 
 		var user_is_home: bool = bool(active_match_context.get("user_is_home", true))
 		var match_stats: Dictionary = match_engine.get_match_stats() if is_instance_valid(match_engine) else {}
+		var user_squad_snapshot: Array = match_engine.get_user_squad_snapshot() if is_instance_valid(match_engine) and match_engine.has_method("get_user_squad_snapshot") else []
+		var stamina_report: Array[Dictionary] = []
+		var squad_names_by_id: Dictionary = {}
+		for player_variant: Variant in user_squad_snapshot:
+			if not player_variant is Dictionary:
+				continue
+			var player_data: Dictionary = player_variant
+			var player_name: String = String(player_data.get("name", "Unknown player")).strip_edges()
+			var player_id: String = String(player_data.get("id", "")).strip_edges()
+			if not player_id.is_empty():
+				squad_names_by_id[player_id] = player_name
+			stamina_report.append({
+				"name": player_name if not player_name.is_empty() else "Unknown player",
+				"position": String(player_data.get("position", player_data.get("role", ""))),
+				"after": float(player_data.get("stamina", 100.0)),
+			})
+
 		var raw_injuries: Variant = match_stats.get("match_injuries", match_stats.get("new_injuries", []))
-		var reported_injuries: Array = raw_injuries if raw_injuries is Array else []
+		var reported_injuries: Array[Dictionary] = []
+		if raw_injuries is Array:
+			for injury_variant: Variant in raw_injuries:
+				if not injury_variant is Dictionary:
+					continue
+				var injury_data: Dictionary = injury_variant
+				var injured_player_id: String = String(injury_data.get("player_id", "")).strip_edges()
+				var injured_player_name: String = String(injury_data.get("player_name", "")).strip_edges()
+				if injured_player_name.is_empty():
+					injured_player_name = String(squad_names_by_id.get(injured_player_id, "Unknown player"))
+
+				var severity: int = int(injury_data.get("severity", 0))
+				var injury_label: String = "Injury"
+				match severity:
+					1: injury_label = "Minor Injury"
+					2: injury_label = "Moderate Injury"
+					3: injury_label = "Major Injury"
+					4: injury_label = "Serious Injury"
+
+				var injury_days: int = int(injury_data.get("days", -1))
+				var injured_id_number: int = injured_player_id.to_int()
+				if injured_id_number > 0 and is_instance_valid(career_state) and career_state.has_method("get_player_profile"):
+					var injury_profile: Dictionary = career_state.get_player_profile(injured_id_number)
+					if not injury_profile.is_empty():
+						var profile_label: String = String(injury_profile.get("injury_label", "")).strip_edges()
+						if not profile_label.is_empty():
+							injury_label = profile_label
+						injury_days = int(injury_profile.get("injury_days_remaining", injury_days))
+
+				reported_injuries.append({
+					"name": injured_player_name,
+					"injury": injury_label,
+					"days": injury_days,
+					"minute": int(injury_data.get("minute", 0)),
+				})
+
 		var summary: Dictionary = {
 			"fixture_id": active_fixture_id,
 			"result_committed": committed,
@@ -684,11 +720,9 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 			"away_goals": final_away,
 			"user_is_home": user_is_home,
 			"stats": match_stats,
-			"stamina_report": match_stats.get("home_player_stamina", []) if user_is_home else match_stats.get("away_player_stamina", []),
+			"stamina_report": stamina_report,
 			"bench": active_match_context.get("home_bench", []) if user_is_home else active_match_context.get("away_bench", []),
 			"new_injuries": reported_injuries,
-			"skip_tokens": match_engine.get_skip_tokens() if is_instance_valid(match_engine) else 0,
-			"manual_matches_played": match_engine.get_manual_matches_played() if is_instance_valid(match_engine) else 0,
 		}
 
 		var shell := _resolve_career_shell()
