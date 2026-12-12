@@ -354,7 +354,7 @@ func commit_match_result(engine: MatchEngine) -> Dictionary:
 		# Injury roll increases sharply below 35% stamina
 		var fatigue_factor: float = clampf((48.0 - adjusted_stam) / 38.0, 0.0, 1.0)
 		var phys: float = float(p_dict.get("physical", 72))
-		var base_prob: float = (0.012 + fatigue_factor * 0.095) * risk_mult * (1.15 - phys * 0.003)
+		var base_prob: float = (0.003 + fatigue_factor * 0.025) * risk_mult * (1.15 - phys * 0.003)
 		if randf() < base_prob:
 			var inj_tpl: Dictionary = INJURY_TYPES[randi() % INJURY_TYPES.size()]
 			var weeks: int = randi_range(int(inj_tpl["min_weeks"]), int(inj_tpl["max_weeks"]))
