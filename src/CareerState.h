@@ -291,7 +291,7 @@ public:
 
 	// --- MatchEngine Handoff & Post-Match Commit ---
 	bool prepare_next_match_payload(MatchEngine *p_engine) const;
-	bool commit_match_result(MatchEngine *p_engine);
+	bool commit_match_result(MatchEngine *p_engine, int32_t p_fixture_id = -1);
 
 	// --- Event-Driven News / Inbox ---
 	int32_t push_inbox_message(const String &p_category, const String &p_title, const String &p_body,
