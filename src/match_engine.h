@@ -203,15 +203,6 @@ public:
     void cancel_gk_rush();
     bool is_gk_rush_active() const { return gk_rush_active; }
 
-    // Skip Match & Token API
-    bool can_skip_match() const;
-    bool skip_match();
-    void record_manual_match_completed();
-
-    int get_skip_tokens() const { return skip_tokens; }
-    void set_skip_tokens(int p_tokens);
-    int get_manual_matches_played() const { return manual_matches_played; }
-
     // Formations & Pitch Dimensions API
     bool load_formations_from_csv(const String& p_filepath);
     bool load_default_formations();
@@ -557,8 +548,6 @@ private:
     float defensive_chance_time_scale = 0.65f;
 
     // Token Management State
-    int manual_matches_played = 0;
-    int skip_tokens = 1;
 
     int home_team_ovr = 75;
     int away_team_ovr = 72;
