@@ -60,7 +60,7 @@ Source-only corrective changes have been committed after the Phase 5E implementa
 
 | Subsystem / Milestone | Layer | Implementation Status | Verification Status | Notes | 
 | ----- | ----- | ----- | ----- | ----- | 
-| **Phase 1: `MatchEngine` Core** | C++23 | Complete | **Skipped by user direction** | 22-player simulation, `formations.csv`, telemetry, skip tokens. | 
+| **Phase 1: `MatchEngine` Core** | C++23 | Complete | **Skipped by user direction** | 22-player simulation, `formations.csv`, match telemetry. | 
 | **Phase 2A: Chance-Gated Scoring & Physics** | C++23 | Complete | **Skipped by user direction** | Chance-only goals, tactics/stamina coupling, direct input APIs. | 
 | **Phase 2B: Match HUD & In-Match Tactics** | GDScript | Complete | **Skipped by user direction** | Desktop + Android gestures, live pause `TACTIC` overlay. | 
 | **Phase 2C: Match Build & Regression** | SCons / GD | Complete | **Skipped by user direction** | Windows UCRT64 DLL & match regression suite passing. | 
