@@ -2364,9 +2364,11 @@ bool MatchEngine::_try_apply_tackle_injury(SimPlayer& p_attacker, float p_challe
         }
     }
 
+    // Phase 5 injury balancing: keep match injuries uncommon at every fatigue
+    // level and for both standing/slide challenges. Severity odds remain unchanged.
     float fatigue_risk = std::clamp((100.0f - p_attacker.stamina) / 100.0f, 0.0f, 1.0f);
     float contact_mult = (p_is_slide ? 1.45f : 0.75f) * std::clamp(p_challenge_force, 0.7f, 1.4f);
-    float injury_prob = std::clamp((0.004f + fatigue_risk * 0.011f) * contact_mult, 0.002f, 0.024f);
+    float injury_prob = std::clamp((0.0015f + fatigue_risk * 0.0045f) * contact_mult, 0.0008f, 0.010f);
     if (UtilityFunctions::randf() >= injury_prob) {
         return false;
     }
