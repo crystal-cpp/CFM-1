@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://bimk50n32okt1"
+
+[deps]
+
+files=["res://data/youth_coaches.Age.translation", "res://data/youth_coaches.Skill.translation", "res://data/youth_coaches.Field.translation", "res://data/youth_coaches.Wage.translation"]
+
+source_file="res://data/youth_coaches.csv"
+dest_files=["res://data/youth_coaches.Age.translation", "res://data/youth_coaches.Skill.translation", "res://data/youth_coaches.Field.translation", "res://data/youth_coaches.Wage.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true
