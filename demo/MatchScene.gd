@@ -9,8 +9,9 @@ var career_state: CareerState
 var active_match_context: Dictionary = {}
 var pre_match_view: PreMatchView
 var post_match_modal: PostMatchModal
-
-var _match_was_skipped: bool = false
+var post_match_canvas_layer: CanvasLayer
+var active_fixture_id: int = -1
+var _final_whistle_processed: bool = false
 
 var pending_match_ended: bool = false
 var cached_final_home: int = 0
@@ -44,9 +45,14 @@ func _ready() -> void:
 	# Do not auto-start here: AppRoot instantiates MatchScene before CareerShell
 	# exists. Career fixtures and the standalone Next Match action own kickoff.
 
+	post_match_canvas_layer = CanvasLayer.new()
+	post_match_canvas_layer.name = "PostMatchCanvasLayer"
+	post_match_canvas_layer.layer = 100
+	add_child(post_match_canvas_layer)
+
 	post_match_modal = PostMatchModal.new()
 	post_match_modal.name = "PostMatchModal"
-	add_child(post_match_modal)
+	post_match_canvas_layer.add_child(post_match_modal)
 	post_match_modal.continue_requested.connect(_on_post_match_continue)
 
 	match_engine.chance_state_changed.connect(_on_chance_state_changed)
@@ -260,7 +266,9 @@ func _close_pre_match_center() -> void:
 		pre_match_view.queue_free()
 	pre_match_view = null
 	active_match_context.clear()
+	active_fixture_id = -1
 	pending_match_ended = false
+	_final_whistle_processed = false
 
 	# Keep the 2D match CanvasLayer hidden so it cannot render over CareerShell.
 	if is_instance_valid(overview_2d):
@@ -279,8 +287,27 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 
 	career_state = p_career_state
 	active_match_context = context.duplicate(true)
+	active_fixture_id = -1
+	_final_whistle_processed = false
 
 	var next_fixture: Dictionary = career_state.get_next_fixture() if career_state.has_method("get_next_fixture") else {}
+	if next_fixture.is_empty():
+		push_error("MatchScene: Cannot launch career match because there is no unplayed fixture.")
+		active_match_context.clear()
+		return
+	var fixture_context: Dictionary = active_match_context.get("fixture", {})
+	var context_fixture_id: int = int(fixture_context.get("fixture_id", active_match_context.get("fixture_id", -1)))
+	active_fixture_id = int(next_fixture.get("fixture_id", -1))
+	if active_fixture_id <= 0:
+		push_error("MatchScene: The next career fixture has no valid fixture_id.")
+		active_match_context.clear()
+		return
+	if context_fixture_id > 0 and context_fixture_id != active_fixture_id:
+		push_error("MatchScene: Pre-match fixture %d no longer matches the next unplayed fixture %d." % [context_fixture_id, active_fixture_id])
+		active_fixture_id = -1
+		active_match_context.clear()
+		return
+	active_match_context["fixture_id"] = active_fixture_id
 	var managed_club_id: int = int(career_state.get_managed_club_id()) if career_state.has_method("get_managed_club_id") else int(active_match_context.get("managed_club_id", active_match_context.get("user_club_id", -1)))
 	var managed_club_name: String = ""
 	if career_state.has_method("get_managed_club_name"):
@@ -497,8 +524,18 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 
 	match_engine.start_match()
 	if not match_engine.is_match_active() or match_engine.is_user_home() != authoritative_user_is_home:
-		push_error("")
+		push_error("MatchScene: MatchEngine failed to enter the expected active fixture state.")
+		if is_instance_valid(overview_2d):
+			overview_2d.hide()
+		var failed_shell := _resolve_career_shell()
+		if is_instance_valid(failed_shell):
+			failed_shell.visible = true
+		active_fixture_id = -1
 		return
+
+	var active_shell := _resolve_career_shell()
+	if is_instance_valid(active_shell):
+		active_shell.visible = false
 
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.has_method("start_match_atmosphere"):
@@ -522,6 +559,8 @@ func launch_career_match(p_career_state: CareerState, context: Dictionary) -> vo
 
 func _on_post_match_continue(_summary: Dictionary) -> void:
 	active_match_context.clear()
+	active_fixture_id = -1
+	_final_whistle_processed = false
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null:
 		if am.has_method("stop_match_atmosphere"):
@@ -543,9 +582,6 @@ func _request_skip_match() -> void:
 
 	if match_engine.can_skip_match():
 		match_engine.skip_match()
-		_match_was_skipped = true
-	else:
-		pass
 
 func _request_next_match() -> void:
 	if not is_instance_valid(match_engine) or match_engine.is_match_active():
@@ -557,6 +593,8 @@ func _request_next_match() -> void:
 	pending_match_ended = false
 	career_state = null
 	active_match_context.clear()
+	active_fixture_id = -1
+	_final_whistle_processed = false
 	if match_engine.has_method("reset_standalone_match_setup"):
 		match_engine.reset_standalone_match_setup()
 	else:
@@ -597,6 +635,8 @@ func _on_restart_state_changed(restart_type: int, is_home_team: bool, _spot: Vec
 		hud.call("on_restart_state_changed", restart_type, is_home_team)
 
 func _on_match_ended(final_home: int, final_away: int) -> void:
+	if _final_whistle_processed:
+		return
 	if is_instance_valid(match_engine) and match_engine.is_chance_active():
 		pending_match_ended = true
 		cached_final_home = final_home
@@ -605,7 +645,12 @@ func _on_match_ended(final_home: int, final_away: int) -> void:
 
 	_process_final_whistle(final_home, final_away)
 
+
 func _process_final_whistle(final_home: int, final_away: int) -> void:
+	if _final_whistle_processed:
+		return
+	_final_whistle_processed = true
+
 	Engine.time_scale = 1.0
 	if is_instance_valid(hud) and hud.has_method("_set_sim_speed"):
 		hud.call("_set_sim_speed", 1.0)
@@ -616,20 +661,23 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 		var u_home: bool = bool(active_match_context.get("user_is_home", true))
 		am.call("play_fulltime_reaction", final_home, final_away, u_home)
 
-	if is_instance_valid(match_engine) and not _match_was_skipped:
-		match_engine.record_manual_match_completed()
-	_match_was_skipped = false
-
-	if is_instance_valid(career_state) and not active_match_context.is_empty():
-		var committed: bool = career_state.commit_match_result(match_engine)
+	# MatchEngine::_finish_match() owns the manual-match counter. Do not increment
+	# it here: the old second increment counted every completed match twice.
+	var is_career_fixture: bool = is_instance_valid(career_state) and active_fixture_id > 0 and not active_match_context.is_empty()
+	if is_career_fixture:
+		var committed: bool = career_state.commit_match_result(match_engine, active_fixture_id)
 		if not committed:
-			push_warning("CareerState could not commit this match result; showing the match report without a confirmed career update.")
+			push_error("MatchScene: Failed to commit career fixture %d at full time. Check the CareerState / MatchEngine fixture IDs." % active_fixture_id)
+		else:
+			print("[MatchScene] Career fixture %d committed: %d - %d." % [active_fixture_id, final_home, final_away])
 
 		var user_is_home: bool = bool(active_match_context.get("user_is_home", true))
 		var match_stats: Dictionary = match_engine.get_match_stats() if is_instance_valid(match_engine) else {}
 		var raw_injuries: Variant = match_stats.get("match_injuries", match_stats.get("new_injuries", []))
 		var reported_injuries: Array = raw_injuries if raw_injuries is Array else []
 		var summary: Dictionary = {
+			"fixture_id": active_fixture_id,
+			"result_committed": committed,
 			"home_club": String(active_match_context.get("home_club", "Home")),
 			"away_club": String(active_match_context.get("away_club", "Away")),
 			"home_goals": final_home,
@@ -642,14 +690,22 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 			"skip_tokens": match_engine.get_skip_tokens() if is_instance_valid(match_engine) else 0,
 			"manual_matches_played": match_engine.get_manual_matches_played() if is_instance_valid(match_engine) else 0,
 		}
-		if is_instance_valid(career_shell):
-			career_shell.refresh_all_views()
+
+		var shell := _resolve_career_shell()
+		if is_instance_valid(shell):
+			shell.visible = false
+			shell.refresh_all_views()
 		if is_instance_valid(post_match_modal):
 			post_match_modal.show_report(summary)
+			post_match_modal.visible = true
+		else:
+			push_error("MatchScene: PostMatchModal is not available; the career result was committed but no report can be shown.")
 		return
 
 	if hud and hud.has_method("show_fulltime_summary"):
 		hud.show_fulltime_summary(final_home, final_away)
+
+
 func _toggle_career_shell() -> void:
 	var shell := _resolve_career_shell()
 	if not is_instance_valid(shell):

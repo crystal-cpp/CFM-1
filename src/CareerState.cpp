@@ -484,7 +484,7 @@ void CareerState::_bind_methods() {
 
 	// MatchEngine Handoff & Post-Match Commit
 	ClassDB::bind_method(D_METHOD("prepare_next_match_payload", "engine"), &CareerState::prepare_next_match_payload);
-	ClassDB::bind_method(D_METHOD("commit_match_result", "engine"), &CareerState::commit_match_result);
+	ClassDB::bind_method(D_METHOD("commit_match_result", "engine", "fixture_id"), &CareerState::commit_match_result, DEFVAL(-1));
 
 	// Event-Driven News / Inbox
 	ClassDB::bind_method(D_METHOD("push_inbox_message", "category", "title", "body", "action_route", "target_entity_id"),
@@ -3170,146 +3170,168 @@ bool CareerState::prepare_next_match_payload(MatchEngine *p_engine) const {
 	return true;
 }
 
-bool CareerState::commit_match_result(MatchEngine *p_engine) {
+bool CareerState::commit_match_result(MatchEngine *p_engine, int32_t p_fixture_id) {
 	if (!p_engine) return false;
 
-	Dictionary fix_dict = get_next_fixture();
-	if (fix_dict.is_empty()) return false;
+	int32_t fix_id = p_fixture_id;
+	if (fix_id <= 0) {
+		Dictionary next_fixture = get_next_fixture();
+		if (next_fixture.is_empty()) return false;
+		fix_id = static_cast<int32_t>(next_fixture.get("fixture_id", -1));
+	}
+	if (fix_id <= 0) return false;
 
-	int fix_id = fix_dict["fixture_id"];
-	int home_score = p_engine->get_home_score();
-	int away_score = p_engine->get_away_score();
+	const int32_t engine_home_id = p_engine->get_home_club_id();
+	const int32_t engine_away_id = p_engine->get_away_club_id();
+	const int home_score = p_engine->get_home_score();
+	const int away_score = p_engine->get_away_score();
+	bool committed = false;
 
 	for (auto &fix : _fixtures) {
-		if (fix.fixture_id == fix_id) {
-			fix.home_goals = home_score;
-			fix.away_goals = away_score;
-			fix.played = true;
-			fix.went_to_extra_time = p_engine->did_go_to_extra_time();
-			fix.went_to_penalties = p_engine->did_go_to_penalties();
-			fix.home_penalty_score = p_engine->get_home_penalty_score();
-			fix.away_penalty_score = p_engine->get_away_penalty_score();
-			_populate_fixture_goal_events(fix);
-
-			bool is_user_home = (fix.home_club_id == _managed_club_id);
-			int user_goals = is_user_home ? home_score : away_score;
-			int opp_goals = is_user_home ? away_score : home_score;
-
-			if (!fix.is_friendly) {
-				if (user_goals > opp_goals) {
-					_manager.career_wins++;
-					_manager.board_confidence = std::min(100, _manager.board_confidence + 3);
-				} else if (user_goals == opp_goals) {
-					_manager.career_draws++;
-				} else {
-					_manager.career_losses++;
-					_manager.board_confidence = std::max(0, _manager.board_confidence - 4);
-				}
-			}
-
-			int64_t gate_receipts = fix.is_friendly ? (is_user_home ? 650000 : 250000) : (is_user_home ? 1800000 : 450000);
-			_finances.total_balance += gate_receipts;
-
-			auto user_club_it = _clubs.find(_managed_club_id);
-			if (user_club_it != _clubs.end() && user_club_it->second) {
-				Dictionary m_stats = p_engine->get_match_stats();
-				Array end_stamina = is_user_home
-					? Array(m_stats.get("home_player_stamina", Array()))
-					: Array(m_stats.get("away_player_stamina", Array()));
-				Array sub_off_records = is_user_home
-					? Array(m_stats.get("home_subbed_off_records", Array()))
-					: Array(m_stats.get("away_subbed_off_records", Array()));
-				Array sub_on_ids = is_user_home
-					? Array(m_stats.get("home_subbed_on_ids", Array()))
-					: Array(m_stats.get("away_subbed_on_ids", Array()));
-
-				std::unordered_set<int32_t> processed_ids;
-				const auto &xi = user_club_it->second->GetStartingXI();
-
-				// 1. Sync subbed-off starters FIRST (exact stamina at moment of substitution)
-				for (int o = 0; o < sub_off_records.size(); o++) {
-					if (sub_off_records[o].get_type() != Variant::DICTIONARY) continue;
-					Dictionary rec = sub_off_records[o];
-					int32_t off_pid = String(rec.get("id", "0")).to_int();
-					if (off_pid <= 0 || processed_ids.count(off_pid)) continue;
-					auto p_it = _players_by_id.find(off_pid);
-					if (p_it != _players_by_id.end() && p_it->second) {
-						processed_ids.insert(off_pid);
-						p_it->second->RecordAppearance();
-						int off_stam = std::clamp(static_cast<int>(rec.get("stamina", 65)), 25, 100);
-						p_it->second->SetCondition(off_stam);
-					}
-				}
-
-				// 2. Sync subbed-on bench players by matching player ID in live squad snapshot
-				Array final_squad = is_user_home ? p_engine->get_home_squad_snapshot() : p_engine->get_away_squad_snapshot();
-				for (int s = 0; s < sub_on_ids.size(); s++) {
-					String sub_pid_str = String(sub_on_ids[s]);
-					int32_t sub_pid = sub_pid_str.to_int();
-					if (sub_pid <= 0 || processed_ids.count(sub_pid)) continue;
-					auto p_it = _players_by_id.find(sub_pid);
-					if (p_it != _players_by_id.end() && p_it->second) {
-						processed_ids.insert(sub_pid);
-						p_it->second->RecordAppearance();
-						int final_cond = std::max(45, p_it->second->GetCondition() - (fix.is_friendly ? 5 : 9));
-						for (int slot = 0; slot < final_squad.size(); slot++) {
-							Dictionary sd = final_squad[slot];
-							if (String(sd.get("id", "")) == sub_pid_str && slot < end_stamina.size()) {
-								final_cond = std::clamp(static_cast<int>(end_stamina[slot]), 25, 100);
-								break;
-							}
-						}
-						p_it->second->SetCondition(final_cond);
-					}
-				}
-
-				// 3. Sync remaining starters who played the full match
-				for (size_t i = 0; i < xi.size(); i++) {
-					if (!xi[i]) continue;
-					int32_t pid = xi[i]->GetId();
-					if (processed_ids.count(pid)) continue;
-					processed_ids.insert(pid);
-					xi[i]->RecordAppearance();
-					if (static_cast<int>(i) < end_stamina.size()) {
-						xi[i]->SetCondition(std::clamp(static_cast<int>(end_stamina[static_cast<int>(i)]), 25, 100));
-					} else {
-						xi[i]->SetCondition(std::max(40, xi[i]->GetCondition() - (fix.is_friendly ? 8 : 14)));
-					}
-				}
-				std::unordered_set<int32_t> injured_pids_this_match;
-				Array match_injuries = Array(m_stats.get("match_injuries", Array()));
-				for (int k = 0; k < match_injuries.size(); ++k) {
-					if (match_injuries[k].get_type() != Variant::DICTIONARY) continue;
-					Dictionary inj = match_injuries[k];
-					int32_t inj_pid = String(inj.get("player_id", inj.get("id", "0"))).to_int();
-					if (inj_pid <= 0 || injured_pids_this_match.count(inj_pid)) continue;
-
-					auto pit = _players_by_id.find(inj_pid);
-					if (pit == _players_by_id.end() || !pit->second || pit->second->IsInjured()) continue;
-
-					int32_t sev_int = static_cast<int32_t>(inj.get("severity", 0));
-					if (sev_int == 0 && inj.has("severity_label")) {
-						sev_int = static_cast<int32_t>(injury_severity_from_string(String(inj["severity_label"]).utf8().get_data()));
-					}
-					int32_t days_out = static_cast<int32_t>(inj.get("days", inj.get("days_remaining", -1)));
-					if (sev_int > 0) {
-						injured_pids_this_match.insert(inj_pid);
-						apply_player_injury(inj_pid, sev_int, days_out);
-					}
-				}
-
-			}
-
-			std::string result_str = is_user_home ?
-				(std::to_string(home_score) + " - " + std::to_string(away_score)) :
-				(std::to_string(away_score) + " - " + std::to_string(home_score));
-
-			push_inbox_message("MATCH", fix.is_friendly ? "Pre-Season Friendly Report" : "Full-Time Match Report",
-				"Final Score: " + String(result_str.c_str()) + ". Gate receipts of $" +
-				String::num_int64(gate_receipts) + " credited.", "schedule", fix_id);
-			break;
+		if (fix.fixture_id != fix_id) continue;
+		if (fix.played) {
+			UtilityFunctions::push_warning(String("CareerState: Ignoring duplicate result commit for already-played fixture ") + String::num_int64(fix_id) + ".");
+			return false;
 		}
+		if ((engine_home_id > 0 && engine_home_id != fix.home_club_id) ||
+			(engine_away_id > 0 && engine_away_id != fix.away_club_id)) {
+			UtilityFunctions::printerr("CareerState: Fixture ", fix_id, " does not match MatchEngine HOME/AWAY club IDs.");
+			return false;
+		}
+		if (fix.home_club_id != _managed_club_id && fix.away_club_id != _managed_club_id) {
+			UtilityFunctions::printerr("CareerState: Fixture ", fix_id, " does not belong to the managed club.");
+			return false;
+		}
+		fix.home_goals = home_score;
+		fix.away_goals = away_score;
+		fix.played = true;
+		fix.went_to_extra_time = p_engine->did_go_to_extra_time();
+		fix.went_to_penalties = p_engine->did_go_to_penalties();
+		fix.home_penalty_score = p_engine->get_home_penalty_score();
+		fix.away_penalty_score = p_engine->get_away_penalty_score();
+		_populate_fixture_goal_events(fix);
+
+		bool is_user_home = (fix.home_club_id == _managed_club_id);
+		int user_goals = is_user_home ? home_score : away_score;
+		int opp_goals = is_user_home ? away_score : home_score;
+
+		if (!fix.is_friendly) {
+			if (user_goals > opp_goals) {
+				_manager.career_wins++;
+				_manager.board_confidence = std::min(100, _manager.board_confidence + 3);
+			} else if (user_goals == opp_goals) {
+				_manager.career_draws++;
+			} else {
+				_manager.career_losses++;
+				_manager.board_confidence = std::max(0, _manager.board_confidence - 4);
+			}
+		}
+
+		int64_t gate_receipts = fix.is_friendly ? (is_user_home ? 650000 : 250000) : (is_user_home ? 1800000 : 450000);
+		_finances.total_balance += gate_receipts;
+
+		auto user_club_it = _clubs.find(_managed_club_id);
+		if (user_club_it != _clubs.end() && user_club_it->second) {
+			Dictionary m_stats = p_engine->get_match_stats();
+			Array end_stamina = is_user_home
+				? Array(m_stats.get("home_player_stamina", Array()))
+				: Array(m_stats.get("away_player_stamina", Array()));
+			Array sub_off_records = is_user_home
+				? Array(m_stats.get("home_subbed_off_records", Array()))
+				: Array(m_stats.get("away_subbed_off_records", Array()));
+			Array sub_on_ids = is_user_home
+				? Array(m_stats.get("home_subbed_on_ids", Array()))
+				: Array(m_stats.get("away_subbed_on_ids", Array()));
+
+			std::unordered_set<int32_t> processed_ids;
+			const auto &xi = user_club_it->second->GetStartingXI();
+
+			// 1. Sync subbed-off starters FIRST (exact stamina at moment of substitution)
+			for (int o = 0; o < sub_off_records.size(); o++) {
+				if (sub_off_records[o].get_type() != Variant::DICTIONARY) continue;
+				Dictionary rec = sub_off_records[o];
+				int32_t off_pid = String(rec.get("id", "0")).to_int();
+				if (off_pid <= 0 || processed_ids.count(off_pid)) continue;
+				auto p_it = _players_by_id.find(off_pid);
+				if (p_it != _players_by_id.end() && p_it->second) {
+					processed_ids.insert(off_pid);
+					p_it->second->RecordAppearance();
+					int off_stam = std::clamp(static_cast<int>(rec.get("stamina", 65)), 25, 100);
+					p_it->second->SetCondition(off_stam);
+				}
+			}
+
+			// 2. Sync subbed-on bench players by matching player ID in live squad snapshot
+			Array final_squad = is_user_home ? p_engine->get_home_squad_snapshot() : p_engine->get_away_squad_snapshot();
+			for (int s = 0; s < sub_on_ids.size(); s++) {
+				String sub_pid_str = String(sub_on_ids[s]);
+				int32_t sub_pid = sub_pid_str.to_int();
+				if (sub_pid <= 0 || processed_ids.count(sub_pid)) continue;
+				auto p_it = _players_by_id.find(sub_pid);
+				if (p_it != _players_by_id.end() && p_it->second) {
+					processed_ids.insert(sub_pid);
+					p_it->second->RecordAppearance();
+					int final_cond = std::max(45, p_it->second->GetCondition() - (fix.is_friendly ? 5 : 9));
+					for (int slot = 0; slot < final_squad.size(); slot++) {
+						Dictionary sd = final_squad[slot];
+						if (String(sd.get("id", "")) == sub_pid_str && slot < end_stamina.size()) {
+							final_cond = std::clamp(static_cast<int>(end_stamina[slot]), 25, 100);
+							break;
+						}
+					}
+					p_it->second->SetCondition(final_cond);
+				}
+			}
+
+			// 3. Sync remaining starters who played the full match
+			for (size_t i = 0; i < xi.size(); i++) {
+				if (!xi[i]) continue;
+				int32_t pid = xi[i]->GetId();
+				if (processed_ids.count(pid)) continue;
+				processed_ids.insert(pid);
+				xi[i]->RecordAppearance();
+				if (static_cast<int>(i) < end_stamina.size()) {
+					xi[i]->SetCondition(std::clamp(static_cast<int>(end_stamina[static_cast<int>(i)]), 25, 100));
+				} else {
+					xi[i]->SetCondition(std::max(40, xi[i]->GetCondition() - (fix.is_friendly ? 8 : 14)));
+				}
+			}
+			std::unordered_set<int32_t> injured_pids_this_match;
+			Array match_injuries = Array(m_stats.get("match_injuries", Array()));
+			for (int k = 0; k < match_injuries.size(); ++k) {
+				if (match_injuries[k].get_type() != Variant::DICTIONARY) continue;
+				Dictionary inj = match_injuries[k];
+				int32_t inj_pid = String(inj.get("player_id", inj.get("id", "0"))).to_int();
+				if (inj_pid <= 0 || injured_pids_this_match.count(inj_pid)) continue;
+
+				auto pit = _players_by_id.find(inj_pid);
+				if (pit == _players_by_id.end() || !pit->second || pit->second->IsInjured()) continue;
+
+				int32_t sev_int = static_cast<int32_t>(inj.get("severity", 0));
+				if (sev_int == 0 && inj.has("severity_label")) {
+					sev_int = static_cast<int32_t>(injury_severity_from_string(String(inj["severity_label"]).utf8().get_data()));
+				}
+				int32_t days_out = static_cast<int32_t>(inj.get("days", inj.get("days_remaining", -1)));
+				if (sev_int > 0) {
+					injured_pids_this_match.insert(inj_pid);
+					apply_player_injury(inj_pid, sev_int, days_out);
+				}
+			}
+
+		}
+
+		std::string result_str = is_user_home ?
+			(std::to_string(home_score) + " - " + std::to_string(away_score)) :
+			(std::to_string(away_score) + " - " + std::to_string(home_score));
+
+		push_inbox_message("MATCH", fix.is_friendly ? "Pre-Season Friendly Report" : "Full-Time Match Report",
+			"Final Score: " + String(result_str.c_str()) + ". Gate receipts of $" +
+			String::num_int64(gate_receipts) + " credited.", "schedule", fix_id);
+		committed = true;
+		break;
 	}
+
+	if (!committed) return false;
 
 	_recalculate_standings();
 	emit_signal("standings_updated");
