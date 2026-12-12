@@ -48,13 +48,6 @@ void MatchEngine::_bind_methods() {
     ClassDB::bind_method(D_METHOD("cancel_gk_rush"), &MatchEngine::cancel_gk_rush);
     ClassDB::bind_method(D_METHOD("is_gk_rush_active"), &MatchEngine::is_gk_rush_active);
 
-    // Skip Match API Methods
-    ClassDB::bind_method(D_METHOD("can_skip_match"), &MatchEngine::can_skip_match);
-    ClassDB::bind_method(D_METHOD("skip_match"), &MatchEngine::skip_match);
-    ClassDB::bind_method(D_METHOD("get_skip_tokens"), &MatchEngine::get_skip_tokens);
-    ClassDB::bind_method(D_METHOD("set_skip_tokens", "tokens"), &MatchEngine::set_skip_tokens);
-    ClassDB::bind_method(D_METHOD("get_manual_matches_played"), &MatchEngine::get_manual_matches_played);
-
     // Formation & Field Methods
     ClassDB::bind_method(D_METHOD("load_formations_from_csv", "filepath"), &MatchEngine::load_formations_from_csv);
     ClassDB::bind_method(D_METHOD("load_default_formations"), &MatchEngine::load_default_formations);
@@ -199,11 +192,6 @@ void MatchEngine::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_gk_stats", "is_home"), &MatchEngine::get_gk_stats);
     ClassDB::bind_method(D_METHOD("evaluate_chance_trigger_prob", "is_home_attacking"), &MatchEngine::evaluate_chance_trigger_prob);
 
-    ClassDB::bind_method(
-    D_METHOD("record_manual_match_completed"),
-    &MatchEngine::record_manual_match_completed
-    );
-
     // Phase 5K: Match Importance & Goal Celebration State (3.0-5.0s Touchline Run)
     ClassDB::bind_method(D_METHOD("set_match_importance", "importance"), &MatchEngine::set_match_importance);
     ClassDB::bind_method(D_METHOD("get_match_importance"), &MatchEngine::get_match_importance);
@@ -221,7 +209,6 @@ void MatchEngine::_bind_methods() {
     ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "field_size"), "set_field_size", "get_field_size");
     ADD_PROPERTY(PropertyInfo(Variant::INT, "home_team_ovr"), "set_home_team_ovr", "get_home_team_ovr");
     ADD_PROPERTY(PropertyInfo(Variant::INT, "away_team_ovr"), "set_away_team_ovr", "get_away_team_ovr");
-    ADD_PROPERTY(PropertyInfo(Variant::INT, "skip_tokens"), "set_skip_tokens", "get_skip_tokens");
     ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "defensive_chance_time_scale"), "set_defensive_chance_time_scale", "get_defensive_chance_time_scale");
 
     // Signals
@@ -623,10 +610,6 @@ void MatchEngine::_apply_role_profile(SimPlayer& p_player, int p_base_ovr) const
 
 void MatchEngine::set_defensive_chance_time_scale(float p_scale) {
     defensive_chance_time_scale = std::clamp(p_scale, 0.55f, 1.0f);
-}
-
-void MatchEngine::set_skip_tokens(int p_tokens) {
-    skip_tokens = std::max(0, p_tokens);
 }
 
 void MatchEngine::set_field_size(Vector2 p_size) {
@@ -1188,95 +1171,6 @@ void MatchEngine::set_home_defensive_approach(int p_approach) {
 
 void MatchEngine::set_away_defensive_approach(int p_approach) {
     away_defensive_approach = std::clamp(p_approach, 0, 2);
-}
-
-bool MatchEngine::can_skip_match() const {
-    return skip_tokens > 0 && match_active && !is_paused_for_manual && !waiting_for_kickoff_resume && chance_state == CHANCE_NONE;
-}
-
-bool MatchEngine::skip_match() {
-    if (!can_skip_match()) {
-        UtilityFunctions::printerr("MatchEngine: Cannot skip match — insufficient tokens or invalid match state.");
-        return false;
-    }
-
-    skip_tokens--;
-
-    float ovr_diff = static_cast<float>(home_team_ovr - away_team_ovr);
-    float home_exp = 1.35f + (ovr_diff * 0.05f);
-    float away_exp = 1.10f - (ovr_diff * 0.05f);
-
-    float home_luck = std::clamp(static_cast<float>(UtilityFunctions::randfn(0.0, 0.70)), -1.75f, 1.75f);
-    float away_luck = std::clamp(static_cast<float>(UtilityFunctions::randfn(0.0, 0.70)), -1.75f, 1.75f);
-
-    home_score = std::max(0, static_cast<int>(std::round(home_exp + home_luck)));
-    away_score = std::max(0, static_cast<int>(std::round(away_exp + away_luck)));
-
-    float poss_jitter = static_cast<float>(UtilityFunctions::randf_range(-0.05, 0.05));
-    float home_poss_share = std::clamp(0.50f + (ovr_diff * 0.006f) + poss_jitter, 0.30f, 0.70f);
-    stats.home_possession_time = 90.0f * home_poss_share;
-    stats.away_possession_time = 90.0f * (1.0f - home_poss_share);
-
-    stats.home_shots = std::max(home_score + 2, static_cast<int>(std::round(9.0f + ovr_diff * 0.25f + static_cast<float>(UtilityFunctions::randf_range(-2.0, 4.0)))));
-    stats.away_shots = std::max(away_score + 2, static_cast<int>(std::round(8.0f - ovr_diff * 0.25f + static_cast<float>(UtilityFunctions::randf_range(-2.0, 4.0)))));
-    stats.home_shots_on_target = std::clamp(home_score + static_cast<int>(stats.home_shots * 0.35f), home_score, stats.home_shots);
-    stats.away_shots_on_target = std::clamp(away_score + static_cast<int>(stats.away_shots * 0.35f), away_score, stats.away_shots);
-
-    float home_xg_jitter = static_cast<float>(UtilityFunctions::randf_range(0.0, 0.45));
-    float away_xg_jitter = static_cast<float>(UtilityFunctions::randf_range(0.0, 0.45));
-    stats.home_xg = std::max(home_score * 0.45f, stats.home_shots * 0.11f + home_xg_jitter);
-    stats.away_xg = std::max(away_score * 0.45f, stats.away_shots * 0.11f + away_xg_jitter);
-
-    stats.home_passes = static_cast<int>(420.0f * home_poss_share * 2.0f);
-    stats.away_passes = static_cast<int>(420.0f * (1.0f - home_poss_share) * 2.0f);
-    stats.home_passes_completed = static_cast<int>(stats.home_passes * std::clamp(0.78f + home_team_ovr * 0.0012f, 0.65f, 0.92f));
-    stats.away_passes_completed = static_cast<int>(stats.away_passes * std::clamp(0.78f + away_team_ovr * 0.0012f, 0.65f, 0.92f));
-
-    stats.away_saves = std::max(0, stats.home_shots_on_target - home_score);
-    stats.home_saves = std::max(0, stats.away_shots_on_target - away_score);
-    stats.home_tackles = UtilityFunctions::randi_range(10, 22);
-    stats.away_tackles = UtilityFunctions::randi_range(10, 22);
-    stats.home_interceptions = UtilityFunctions::randi_range(7, 16);
-    stats.away_interceptions = UtilityFunctions::randi_range(7, 16);
-    stats.home_corners = UtilityFunctions::randi_range(2, 8);
-    stats.away_corners = UtilityFunctions::randi_range(2, 8);
-
-    chance_state = CHANCE_NONE;
-    manual_control_active = false;
-    user_controlled_index = -1;
-    pending_chance_signal = false;
-    pending_chance_end_signal = false;
-    pending_interactive_signal = false;
-    pending_match_ended_signal = false;
-    pending_chance_state_val = CHANCE_NONE;
-    pending_chance_ctrl_val = user_controlled_index;
-    pending_interactive_type = 0;
-    pending_interactive_home_atk = true;
-    pending_interactive_ball_3d = Vector3();
-    has_user_move_target = false;
-    pass_target_index = -1;
-    is_through_ball_in_flight = false;
-    waiting_for_kickoff_resume = false;
-    kickoff_team = -1;
-    shot_hits_crossbar = false;
-    current_minute = 90;
-    match_active = false;
-    is_paused_for_manual = false;
-    set_physics_process(false);
-
-    UtilityFunctions::print("MatchEngine: Match Skipped! Score: ", home_score, " - ", away_score, " | Remaining Tokens: ", skip_tokens);
-
-    emit_signal("minute_changed", 90);
-    emit_signal("match_ended", home_score, away_score);
-    return true;
-}
-
-void MatchEngine::record_manual_match_completed() {
-    manual_matches_played++;
-    if (manual_matches_played % 5 == 0) {
-        skip_tokens++;
-        UtilityFunctions::print("MatchEngine: Reward earned (+1 Skip Token). Total tokens: ", skip_tokens);
-    }
 }
 
 bool MatchEngine::load_default_formations() {
@@ -5506,7 +5400,6 @@ void MatchEngine::_finish_match() {
     announced_stoppage_mins = 0;
     current_added_minute = 0;
     set_physics_process(false);
-    record_manual_match_completed();
     pending_match_ended_signal = true;
 }
 
