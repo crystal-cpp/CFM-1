@@ -95,6 +95,10 @@ func _build_ui() -> void:
 	var footer := HBoxContainer.new()
 	vbox.add_child(footer)
 
+	var footer_spacer := Control.new()
+	footer_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(footer_spacer)
+
 	var cont_btn := Button.new()
 	cont_btn.text = "CONTINUE TO HUB →"
 	cont_btn.custom_minimum_size = Vector2(200, 40)
