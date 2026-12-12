@@ -9,7 +9,6 @@ var _result_tag: Label
 var _stats_grid: GridContainer
 var _fitness_list: VBoxContainer
 var _injury_list: VBoxContainer
-var _token_lbl: Label
 
 
 func _ready() -> void:
@@ -89,22 +88,12 @@ func _build_ui() -> void:
 	_fitness_list.add_theme_constant_override("separation", 3)
 	right_box.add_child(_fitness_list)
 
-	var inj_hdr := Label.new()
-	inj_hdr.text = "MEDICAL ROOM REPORT"
-	inj_hdr.add_theme_font_size_override("font_size", 15)
-	right_box.add_child(inj_hdr)
-
 	_injury_list = VBoxContainer.new()
 	right_box.add_child(_injury_list)
 
 	# Footer
 	var footer := HBoxContainer.new()
 	vbox.add_child(footer)
-
-	_token_lbl = Label.new()
-	_token_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_token_lbl.add_theme_color_override("font_color", Color(0.55, 0.88, 1.0))
-	footer.add_child(_token_lbl)
 
 	var cont_btn := Button.new()
 	cont_btn.text = "CONTINUE TO HUB →"
@@ -183,22 +172,17 @@ func show_report(summary: Dictionary) -> void:
 
 		if item is Dictionary:
 			var after_stam: float = float(item.get("after", 100.0))
-			lbl.text = "[%s] %s: %d%% -> %d%%" % [
-				item.get("position", "CM"),
-				item.get("name", "Player"),
-				int(round(float(item.get("before", 100.0)))),
-				int(round(after_stam))
-			]
+			var player_name: String = String(item.get("name", "Unknown player")).strip_edges()
+			var position: String = String(item.get("position", "")).strip_edges()
+			var player_label: String = "[%s] %s" % [position, player_name] if not position.is_empty() else player_name
+			lbl.text = "%s: %d%% remaining" % [player_label, int(round(after_stam))]
 			lbl.add_theme_color_override(
 				"font_color",
 				Color(0.45, 0.94, 0.62) if after_stam >= 65.0 else Color(1.0, 0.72, 0.35)
 			)
 		else:
 			var after_stam: float = float(item)
-			lbl.text = "Player %d: %d%% remaining" % [
-				i + 1,
-				int(round(after_stam))
-			]
+			lbl.text = "Unknown player: %d%% remaining" % int(round(after_stam))
 			lbl.add_theme_color_override(
 				"font_color",
 				Color(0.45, 0.94, 0.62) if after_stam >= 65.0 else Color(1.0, 0.72, 0.35)
@@ -221,12 +205,12 @@ func show_report(summary: Dictionary) -> void:
 	else:
 		for inj: Dictionary in injuries:
 			var inj_lbl := Label.new()
-			inj_lbl.text = "INJURED: %s — %s (%d wks)" % [inj.get("name", ""), inj.get("injury", ""), int(inj.get("weeks", 1))]
+			var injury_name: String = String(inj.get("name", "Unknown player"))
+			var injury_type: String = String(inj.get("injury", "Injury"))
+			var injury_days: int = int(inj.get("days", 0))
+			var duration: String = " (%d days)" % injury_days if injury_days > 0 else ""
+			inj_lbl.text = "INJURED: %s — %s%s" % [injury_name, injury_type, duration]
 			inj_lbl.add_theme_color_override("font_color", Color(1.0, 0.38, 0.38))
 			_injury_list.add_child(inj_lbl)
 
-	_token_lbl.text = "Skip Tokens Available: %d (Matches Completed: %d)" % [
-		int(summary.get("skip_tokens", 1)),
-		int(summary.get("manual_matches_played", 0))
-	]
 	visible = true
