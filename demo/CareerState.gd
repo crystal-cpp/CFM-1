@@ -390,8 +390,6 @@ func commit_match_result(engine: MatchEngine) -> Dictionary:
 		"stats": stats,
 		"stamina_report": stamina_report,
 		"new_injuries": new_injuries,
-		"skip_tokens": engine.get_skip_tokens(),
-		"manual_matches_played": engine.get_manual_matches_played(),
 	}
 	return last_match_summary
 
