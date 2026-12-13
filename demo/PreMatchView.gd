@@ -762,7 +762,7 @@ func _refresh_view() -> void:
 	if _selected_swap_player_id > 0:
 		_swap_hint_lbl.text = ""
 	else:
-		_swap_hint_lbl.text = "" % bench.size()
+		_swap_hint_lbl.text = "Select a starter and a substitute to swap their places."
 
 	if _opponent_title_label:
 		_opponent_title_label.text = "OPPONENT SCOUTING · %s" % opponent_name
@@ -782,13 +782,13 @@ func _refresh_view() -> void:
 	var rec_pct: int = int(round(_get_daily_recovery_rate() * 100.0))
 	if injured_xi_count > 0:
 		_warning_lbl.add_theme_color_override("font_color", Color(1.0, 0.35, 0.38))
-		_warning_lbl.text = "" % injured_xi_count
+		_warning_lbl.text = "Unavailable: %d injured starter(s). Replace them before kickoff." % injured_xi_count
 	elif tired_count > 0:
 		_warning_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
-		_warning_lbl.text = "" % [tired_count, avg_xi_fit, rec_pct]
+		_warning_lbl.text = "Fitness warning: %d starter(s) below 65%% condition · XI average %d%% · Daily recovery %d%%." % [tired_count, avg_xi_fit, rec_pct]
 	else:
 		_warning_lbl.add_theme_color_override("font_color", Color(0.35, 0.95, 0.55))
-		_warning_lbl.text = "" % [avg_xi_fit, rec_pct]
+		_warning_lbl.text = "Squad ready · Average XI condition %d%% · Daily recovery %d%%." % [avg_xi_fit, rec_pct]
 
 func _on_tactics_changed(_idx: int) -> void:
 	if match_context.is_empty():
