@@ -8,7 +8,7 @@
 
 **Current Phase**: Phase 5
 
-**Current Milestone**: **Phase 5K — Audio System, Stadium Atmosphere, Contextual Commentary & Goal Celebrations (active focus).** Phase 5J is complete based on the user's completion confirmation on 2026-12-11. The 2026-12-10 source audit below is retained as a historical snapshot and its Phase 5J findings are superseded by that completion confirmation; do not treat them as current blockers. Verification for Phases 1–5I remains skipped by user direction. Phase 5K implementation and verification are now in scope. Phase 5M and 5N remain planned. This status update does not claim an independent build, regression run or runtime verification of Phase 5J.
+**Current Milestone**: **Phase 5K — active and partially implemented.** Phase 5J is complete by user confirmation (2026-12-11); its 2026-12-10 audit is historical only. The 2026-12-15 source audit records Phase 5K as partial with audio integration gaps, Phase 5M as partial with CSV/UI/schedule gaps, and Phase 5N as partial with domestic accounting foundations but missing authoritative MatchConclusion/UCL progression. Verification for Phases 1–5I remains skipped by user direction; verification from 5J onward remains in scope. No build/runtime verification is claimed by this audit.
 
 ## Repository Audit — 2026-12-10
 
