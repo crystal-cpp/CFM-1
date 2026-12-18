@@ -446,6 +446,8 @@ void CareerState::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_total_matchdays", "competition"), &CareerState::get_total_matchdays, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("get_current_matchday"), &CareerState::get_current_matchday);
 	ClassDB::bind_method(D_METHOD("get_ucl_participants"), &CareerState::get_ucl_participants);
+	ClassDB::bind_method(D_METHOD("get_ucl_group_standings"), &CareerState::get_ucl_group_standings);
+	ClassDB::bind_method(D_METHOD("get_ucl_bracket"), &CareerState::get_ucl_bracket);
 	ClassDB::bind_method(D_METHOD("is_club_in_ucl", "club_id"), &CareerState::is_club_in_ucl);
 
 	// Subsystem Bridges
@@ -468,7 +470,8 @@ void CareerState::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_youth_academy_info"), &CareerState::get_youth_academy_info);
 	ClassDB::bind_method(D_METHOD("upgrade_youth_facility"), &CareerState::upgrade_youth_facility);
 	ClassDB::bind_method(D_METHOD("upgrade_youth_academy"), &CareerState::upgrade_youth_academy);
-	ClassDB::bind_method(D_METHOD("hire_youth_coach", "name", "skill", "salary", "specialty"), &CareerState::hire_youth_coach);
+	ClassDB::bind_method(D_METHOD("get_youth_coach_candidates"), &CareerState::get_youth_coach_candidates);
+	ClassDB::bind_method(D_METHOD("hire_youth_coach", "name", "skill", "salary", "specialty", "age"), &CareerState::hire_youth_coach, DEFVAL(40));
 	ClassDB::bind_method(D_METHOD("fire_youth_coach", "coach_index"), &CareerState::fire_youth_coach);
 	ClassDB::bind_method(D_METHOD("scout_youth_prospect"), &CareerState::scout_youth_prospect);
 
@@ -1083,13 +1086,12 @@ void CareerState::_generate_season_fixtures(int32_t start_year) {
 
 	int fix_id = 1;
 
-	// Build UCL participant list (explicitly including 11A7 / ClubID 1098) and schedule midweek UCL fixtures
-	_build_ucl_participants();
-	_generate_ucl_fixtures(start_year, fix_id);
-
 	// Strict domestic league isolation: single-club leagues do not borrow clubs from other leagues
 	const int teams_count = static_cast<int>(team_ids.size());
 	if (teams_count < 2) {
+		_build_ucl_participants();
+		_generate_ucl_fixtures(start_year, fix_id);
+		_sort_fixtures_chronologically();
 		return;
 	}
 
@@ -1178,9 +1180,19 @@ void CareerState::_generate_season_fixtures(int32_t start_year) {
 	}
 
 	const int total_matchdays = rounds_per_half * 2;
-	const int64_t md1_days = civil_to_days(start_year, 8, 15);
-	const int64_t md_end_days = civil_to_days(start_year + 1, 5, 23);
+	const int64_t md1_days = civil_to_days(start_year, 8, 19);
+	const int64_t md_end_days = civil_to_days(start_year + 1, 5, 20);
 	const int span_days = static_cast<int>(md_end_days - md1_days);
+
+	// UCL group stage midweek dates to avoid domestic/UCL date collisions
+	const std::unordered_set<std::string> ucl_reserved_dates = {
+		format_ymd_iso(start_year, 9, 13),
+		format_ymd_iso(start_year, 9, 27),
+		format_ymd_iso(start_year, 10, 18),
+		format_ymd_iso(start_year, 11, 1),
+		format_ymd_iso(start_year, 11, 22),
+		format_ymd_iso(start_year, 12, 6)
+	};
 
 	for (int md_idx = 0; md_idx < total_matchdays; md_idx++) {
 		int matchday = md_idx + 1;
@@ -1191,9 +1203,13 @@ void CareerState::_generate_season_fixtures(int32_t start_year) {
 
 		int y = start_year;
 		int m = 8;
-		int d = 15;
+		int d = 19;
 		add_days_to_ymd(y, m, d, day_offset);
 		std::string md_date = format_ymd_iso(y, m, d);
+		if (ucl_reserved_dates.count(md_date)) {
+			add_days_to_ymd(y, m, d, 3);
+			md_date = format_ymd_iso(y, m, d);
+		}
 
 		bool is_second_half = (md_idx >= rounds_per_half);
 		int base_round = md_idx % rounds_per_half;
@@ -1219,6 +1235,11 @@ void CareerState::_generate_season_fixtures(int32_t start_year) {
 			_fixtures.push_back(fix);
 		}
 	}
+
+	// Generate 2006/07 UEFA Champions League (32 clubs, 8 groups of 4, midweek after MD3-4)
+	_build_ucl_participants();
+	_generate_ucl_fixtures(start_year, fix_id);
+	_sort_fixtures_chronologically();
 }
 
 void CareerState::_build_ucl_participants() {
@@ -1277,7 +1298,7 @@ void CareerState::_build_ucl_participants() {
 	}
 	std::sort(candidate_pool.begin(), candidate_pool.end(), club_rank_cmp);
 
-	const size_t max_ucl_teams = 16;
+	const size_t max_ucl_teams = 32;
 	for (int32_t cid : candidate_pool) {
 		if (_ucl_participant_ids.size() >= max_ucl_teams) break;
 		if (seen_ids.insert(cid).second) {
@@ -2151,6 +2172,7 @@ void CareerState::_simulate_ai_fixtures_for_current_date() {
 	}
 
 	_recalculate_standings();
+	_advance_ucl_knockout_if_ready();
 }
 
 void CareerState::_process_weekly_progression() {
@@ -2439,8 +2461,11 @@ TypedArray<Dictionary> CareerState::get_fixtures(const String &p_competition, in
 	std::string comp_filter = p_competition.strip_edges().utf8().get_data();
 
 	for (const auto &fix : _fixtures) {
-		if (!comp_filter.empty() && comp_filter != "ALL" && fix.competition != comp_filter) {
-			continue;
+		if (!comp_filter.empty() && comp_filter != "ALL") {
+			bool ucl_match = (comp_filter == "UEFA Champions League" && fix.competition == "UEFA Champions League Final");
+			if (fix.competition != comp_filter && !ucl_match) {
+				continue;
+			}
 		}
 		if (p_matchday >= 0 && fix.matchday != p_matchday) {
 			continue;
@@ -2466,8 +2491,11 @@ int32_t CareerState::get_total_matchdays(const String &p_competition) const {
 	std::string comp_filter = p_competition.strip_edges().utf8().get_data();
 	int32_t max_md = 1;
 	for (const auto &fix : _fixtures) {
-		if (!comp_filter.empty() && comp_filter != "ALL" && fix.competition != comp_filter) {
-			continue;
+		if (!comp_filter.empty() && comp_filter != "ALL") {
+			bool ucl_match = (comp_filter == "UEFA Champions League" && fix.competition == "UEFA Champions League Final");
+			if (fix.competition != comp_filter && !ucl_match) {
+				continue;
+			}
 		}
 		max_md = std::max(max_md, fix.matchday);
 	}
@@ -2523,6 +2551,282 @@ TypedArray<Dictionary> CareerState::get_ucl_participants() const {
 		}
 	}
 	return out;
+}
+
+void CareerState::_sort_fixtures_chronologically() {
+	std::sort(_fixtures.begin(), _fixtures.end(), [](const FixtureRecord &a, const FixtureRecord &b) {
+		if (a.date_iso != b.date_iso) return a.date_iso < b.date_iso;
+		if (a.is_friendly != b.is_friendly) return a.is_friendly && !b.is_friendly;
+		return a.fixture_id < b.fixture_id;
+	});
+}
+
+Array CareerState::get_ucl_group_standings() const {
+	Array groups_out;
+	const size_t num_groups = _ucl_participant_ids.size() / 4;
+	if (num_groups == 0) return groups_out;
+
+	struct UclRow {
+		int32_t club_id = 0;
+		std::string club_name;
+		int played = 0;
+		int won = 0;
+		int drawn = 0;
+		int lost = 0;
+		int gf = 0;
+		int ga = 0;
+		int points = 0;
+	};
+
+	for (size_t g = 0; g < num_groups; ++g) {
+		std::vector<UclRow> rows(4);
+		std::unordered_map<int32_t, size_t> idx_map;
+		for (size_t i = 0; i < 4; ++i) {
+			int32_t cid = _ucl_participant_ids[g * 4 + i];
+			rows[i].club_id = cid;
+			auto cit = _clubs.find(cid);
+			rows[i].club_name = (cit != _clubs.end() && cit->second) ? cit->second->GetName() : ("Club " + std::to_string(cid));
+			idx_map[cid] = i;
+		}
+
+		for (const auto &fix : _fixtures) {
+			if (fix.competition != "UEFA Champions League" || !fix.played) continue;
+			if (fix.matchday < 1 || fix.matchday > 6) continue;
+			auto hit = idx_map.find(fix.home_club_id);
+			auto ait = idx_map.find(fix.away_club_id);
+			if (hit == idx_map.end() || ait == idx_map.end()) continue;
+
+			UclRow &hr = rows[hit->second];
+			UclRow &ar = rows[ait->second];
+			hr.played++; ar.played++;
+			hr.gf += fix.home_goals; hr.ga += fix.away_goals;
+			ar.gf += fix.away_goals; ar.ga += fix.home_goals;
+			if (fix.home_goals > fix.away_goals) {
+				hr.won++; hr.points += 3; ar.lost++;
+			} else if (fix.home_goals < fix.away_goals) {
+				ar.won++; ar.points += 3; hr.lost++;
+			} else {
+				hr.drawn++; hr.points += 1;
+				ar.drawn++; ar.points += 1;
+			}
+		}
+
+		std::sort(rows.begin(), rows.end(), [](const UclRow &a, const UclRow &b) {
+			if (a.points != b.points) return a.points > b.points;
+			const int gd_a = a.gf - a.ga;
+			const int gd_b = b.gf - b.ga;
+			if (gd_a != gd_b) return gd_a > gd_b;
+			if (a.gf != b.gf) return a.gf > b.gf;
+			return a.club_id < b.club_id;
+		});
+
+		Dictionary grp;
+		char g_letter = static_cast<char>('A' + static_cast<int>(g));
+		grp["group_name"] = String("Group ") + String::chr(g_letter);
+		Array r_arr;
+		for (size_t i = 0; i < rows.size(); ++i) {
+			Dictionary rd;
+			rd["rank"] = static_cast<int32_t>(i + 1);
+			rd["club_id"] = rows[i].club_id;
+			rd["club_name"] = String(rows[i].club_name.c_str());
+			rd["played"] = rows[i].played;
+			rd["won"] = rows[i].won;
+			rd["drawn"] = rows[i].drawn;
+			rd["lost"] = rows[i].lost;
+			rd["gf"] = rows[i].gf;
+			rd["ga"] = rows[i].ga;
+			rd["gd"] = rows[i].gf - rows[i].ga;
+			rd["points"] = rows[i].points;
+			rd["qualified"] = (i < 2);
+			r_arr.append(rd);
+		}
+		grp["rows"] = r_arr;
+		groups_out.append(grp);
+	}
+	return groups_out;
+}
+
+Dictionary CareerState::get_ucl_bracket() const {
+	Dictionary d;
+	Array r16, qf, sf, fin;
+	for (const auto &fix : _fixtures) {
+		if (fix.competition != "UEFA Champions League" && fix.competition != "UEFA Champions League Final") continue;
+		if (fix.matchday >= 7 && fix.matchday <= 8) r16.append(_fixture_to_dict(fix, false));
+		else if (fix.matchday >= 9 && fix.matchday <= 10) qf.append(_fixture_to_dict(fix, false));
+		else if (fix.matchday >= 11 && fix.matchday <= 12) sf.append(_fixture_to_dict(fix, false));
+		else if (fix.matchday >= 13) fin.append(_fixture_to_dict(fix, false));
+	}
+	d["r16"] = r16;
+	d["qf"] = qf;
+	d["sf"] = sf;
+	d["final"] = fin;
+	return d;
+}
+
+void CareerState::_advance_ucl_knockout_if_ready() {
+	if (_ucl_participant_ids.size() < 8) return;
+
+	auto has_md_range = [&](int md_min, int md_max) -> bool {
+		for (const auto &fix : _fixtures) {
+			if ((fix.competition == "UEFA Champions League" || fix.competition == "UEFA Champions League Final") &&
+				fix.matchday >= md_min && fix.matchday <= md_max) {
+				return true;
+			}
+		}
+		return false;
+	};
+	auto all_played_md_range = [&](int md_min, int md_max) -> bool {
+		bool found = false;
+		for (const auto &fix : _fixtures) {
+			if ((fix.competition == "UEFA Champions League" || fix.competition == "UEFA Champions League Final") &&
+				fix.matchday >= md_min && fix.matchday <= md_max) {
+				found = true;
+				if (!fix.played) return false;
+			}
+		}
+		return found;
+	};
+
+	int32_t next_fid = 1;
+	for (const auto &fix : _fixtures) {
+		next_fid = std::max(next_fid, fix.fixture_id + 1);
+	}
+	auto resolve_stadium = [this](int32_t home_id) -> std::string {
+		auto cit = _clubs.find(home_id);
+		if (cit != _clubs.end() && cit->second && !cit->second->Stadium.empty()) {
+			return cit->second->Stadium;
+		}
+		return "European Arena";
+	};
+	auto add_two_legged_tie = [&](int32_t team_a, int32_t team_b, int md_leg1, const std::string &date1, const std::string &date2, int week1, int week2) {
+		FixtureRecord leg1;
+		leg1.fixture_id = next_fid++;
+		leg1.week = week1;
+		leg1.matchday = md_leg1;
+		leg1.date_iso = date1;
+		leg1.competition = "UEFA Champions League";
+		leg1.home_club_id = team_a;
+		leg1.away_club_id = team_b;
+		leg1.home_goals = -1; leg1.away_goals = -1;
+		leg1.played = false; leg1.is_friendly = false;
+		leg1.stadium = resolve_stadium(team_a);
+		leg1.match_importance = "TOP_CLASH";
+		_fixtures.push_back(leg1);
+
+		FixtureRecord leg2;
+		leg2.fixture_id = next_fid++;
+		leg2.week = week2;
+		leg2.matchday = md_leg1 + 1;
+		leg2.date_iso = date2;
+		leg2.competition = "UEFA Champions League";
+		leg2.home_club_id = team_b;
+		leg2.away_club_id = team_a;
+		leg2.home_goals = -1; leg2.away_goals = -1;
+		leg2.played = false; leg2.is_friendly = false;
+		leg2.stadium = resolve_stadium(team_b);
+		leg2.match_importance = "TOP_CLASH";
+		_fixtures.push_back(leg2);
+	};
+
+	auto resolve_two_legged_winners = [&](int md_leg1, int md_leg2) -> std::vector<int32_t> {
+		std::vector<FixtureRecord> legs1, legs2;
+		for (const auto &fix : _fixtures) {
+			if (fix.competition != "UEFA Champions League") continue;
+			if (fix.matchday == md_leg1) legs1.push_back(fix);
+			else if (fix.matchday == md_leg2) legs2.push_back(fix);
+		}
+		std::vector<int32_t> winners;
+		for (const auto &l1 : legs1) {
+			int32_t t_a = l1.home_club_id;
+			int32_t t_b = l1.away_club_id;
+			int a_goals = l1.home_goals;
+			int b_goals = l1.away_goals;
+			int a_away = 0;
+			int b_away = l1.away_goals;
+			for (const auto &l2 : legs2) {
+				if (l2.home_club_id == t_b && l2.away_club_id == t_a) {
+					b_goals += l2.home_goals;
+					a_goals += l2.away_goals;
+					a_away = l2.away_goals;
+					break;
+				}
+			}
+			int32_t winner = t_a;
+			if (b_goals > a_goals) {
+				winner = t_b;
+			} else if (a_goals == b_goals) {
+				if (b_away > a_away) winner = t_b;
+				else if (a_away == b_away && t_b < t_a) winner = t_b;
+			}
+			winners.push_back(winner);
+		}
+		return winners;
+	};
+
+	if (all_played_md_range(1, 6) && !has_md_range(7, 8)) {
+		Array groups = get_ucl_group_standings();
+		std::vector<int32_t> firsts, seconds;
+		for (int i = 0; i < groups.size(); ++i) {
+			Dictionary grp = groups[i];
+			Array rows = grp.get("rows", Array());
+			if (rows.size() >= 2) {
+				Dictionary r1 = rows[0];
+				Dictionary r2 = rows[1];
+				firsts.push_back(int32_t(r1.get("club_id", 0)));
+				seconds.push_back(int32_t(r2.get("club_id", 0)));
+			}
+		}
+		std::string d1 = format_ymd_iso(_season_start_year + 1, 2, 20);
+		std::string d2 = format_ymd_iso(_season_start_year + 1, 3, 6);
+		for (size_t i = 0; i + 1 < firsts.size(); i += 2) {
+			add_two_legged_tie(seconds[i + 1], firsts[i], 7, d1, d2, 31, 33);
+			add_two_legged_tie(seconds[i], firsts[i + 1], 7, d1, d2, 31, 33);
+		}
+		_sort_fixtures_chronologically();
+		return;
+	}
+
+	if (all_played_md_range(7, 8) && !has_md_range(9, 10)) {
+		auto winners = resolve_two_legged_winners(7, 8);
+		std::string d1 = format_ymd_iso(_season_start_year + 1, 4, 3);
+		std::string d2 = format_ymd_iso(_season_start_year + 1, 4, 10);
+		for (size_t i = 0; i + 1 < winners.size(); i += 2) {
+			add_two_legged_tie(winners[i], winners[i + 1], 9, d1, d2, 37, 38);
+		}
+		_sort_fixtures_chronologically();
+		return;
+	}
+
+	if (all_played_md_range(9, 10) && !has_md_range(11, 12)) {
+		auto winners = resolve_two_legged_winners(9, 10);
+		std::string d1 = format_ymd_iso(_season_start_year + 1, 4, 24);
+		std::string d2 = format_ymd_iso(_season_start_year + 1, 5, 1);
+		for (size_t i = 0; i + 1 < winners.size(); i += 2) {
+			add_two_legged_tie(winners[i], winners[i + 1], 11, d1, d2, 40, 41);
+		}
+		_sort_fixtures_chronologically();
+		return;
+	}
+
+	if (all_played_md_range(11, 12) && !has_md_range(13, 13)) {
+		auto winners = resolve_two_legged_winners(11, 12);
+		if (winners.size() >= 2) {
+			FixtureRecord fin;
+			fin.fixture_id = next_fid++;
+			fin.week = 44;
+			fin.matchday = 13;
+			fin.date_iso = format_ymd_iso(_season_start_year + 1, 5, 23);
+			fin.competition = "UEFA Champions League Final";
+			fin.home_club_id = winners[0];
+			fin.away_club_id = winners[1];
+			fin.home_goals = -1; fin.away_goals = -1;
+			fin.played = false; fin.is_friendly = false;
+			fin.stadium = "Olympic Stadium, Athens";
+			fin.match_importance = "CUP_FINAL";
+			_fixtures.push_back(fin);
+			_sort_fixtures_chronologically();
+		}
+	}
 }
 
 bool CareerState::is_club_in_ucl(int32_t p_club_id) const {
@@ -2851,6 +3155,7 @@ Dictionary CareerState::get_youth_academy_info() const {
 		Dictionary cd;
 		cd["index"] = static_cast<int32_t>(i);
 		cd["name"] = String(coaches[i].name.c_str());
+		cd["age"] = coaches[i].age;
 		cd["coaching_skill"] = coaches[i].coachingSkill;
 		cd["weekly_salary"] = static_cast<int64_t>(coaches[i].weeklySalary);
 		cd["specialty"] = String(coaches[i].specialty.c_str());
@@ -2894,15 +3199,82 @@ bool CareerState::upgrade_youth_academy() {
 	return true;
 }
 
-bool CareerState::hire_youth_coach(const String &p_name, int32_t p_skill, double p_salary, const String &p_specialty) {
+Array CareerState::get_youth_coach_candidates() const {
+	Array result;
+	const char *paths[] = { "res://data/youth_coaches.csv", "data/youth_coaches.csv" };
+	Ref<FileAccess> f;
+	for (const char *p : paths) {
+		if (FileAccess::file_exists(p)) {
+			f = FileAccess::open(p, FileAccess::READ);
+			if (f.is_valid()) break;
+		}
+	}
+	if (!f.is_valid()) return result;
+
+	bool header_checked = false;
+	while (!f->eof_reached()) {
+		String line = f->get_line().strip_edges();
+		if (line.is_empty() || line.begins_with("#")) continue;
+		PackedStringArray cols = line.split(",");
+		if (!header_checked) {
+			header_checked = true;
+			if (cols.size() >= 5 && cols[0].strip_edges().to_lower() == "name") {
+				continue;
+			}
+		}
+		if (cols.size() < 5) continue;
+		String c_name = cols[0].strip_edges();
+		int32_t c_age = cols[1].strip_edges().to_int();
+		int32_t c_skill = cols[2].strip_edges().to_int();
+		String c_field = cols[3].strip_edges();
+		int64_t c_wage = cols[4].strip_edges().to_int();
+
+		if (c_name.is_empty() || c_age < 20 || c_age > 85 || c_skill < 1 || c_skill > 99 || c_wage <= 0) {
+			continue;
+		}
+		String f_lower = c_field.to_lower();
+		String canonical_field;
+		if (f_lower == "technical") canonical_field = "Technical";
+		else if (f_lower == "physical") canonical_field = "Physical";
+		else if (f_lower == "tactical") canonical_field = "Tactical";
+		else if (f_lower == "goalkeeping") canonical_field = "Goalkeeping";
+		else continue;
+
+		Dictionary row;
+		row["name"] = c_name;
+		row["age"] = c_age;
+		row["skill"] = c_skill;
+		row["field"] = canonical_field;
+		row["wage"] = c_wage;
+		result.append(row);
+	}
+	f->close();
+	return result;
+}
+
+bool CareerState::hire_youth_coach(const String &p_name, int32_t p_skill, double p_salary, const String &p_specialty, int32_t p_age) {
 	if (!_youth_academy) return false;
 	if (_youth_academy->GetCoaches().size() >= 4) return false;
 
+	String clean_name = p_name.strip_edges().is_empty() ? String("Youth Coach") : p_name.strip_edges();
+	double clamped_salary = std::max(1000.0, p_salary);
+	if (_finances.total_balance < static_cast<int64_t>(clamped_salary)) {
+		return false;
+	}
+
+	std::string new_name_l = to_lower_str(clean_name.utf8().get_data());
+	for (const auto &existing : _youth_academy->GetCoaches()) {
+		if (to_lower_str(existing.name) == new_name_l) {
+			return false;
+		}
+	}
+
 	Coach c;
-	c.name = p_name.strip_edges().is_empty() ? "Youth Coach" : p_name.strip_edges().utf8().get_data();
-	c.coachingSkill = std::clamp<int>(p_skill, 40, 99);
-	c.weeklySalary = std::max(1000.0, p_salary);
-	c.specialty = p_specialty.strip_edges().is_empty() ? "General" : p_specialty.strip_edges().utf8().get_data();
+	c.name = clean_name.utf8().get_data();
+	c.age = std::clamp<int>(p_age, 20, 85);
+	c.coachingSkill = std::clamp<int>(p_skill, 1, 99);
+	c.weeklySalary = clamped_salary;
+	c.specialty = p_specialty.strip_edges().is_empty() ? "Technical" : p_specialty.strip_edges().utf8().get_data();
 
 	_youth_academy->HireCoach(c);
 	emit_signal("youth_updated");
@@ -3219,7 +3591,24 @@ bool CareerState::commit_match_result(MatchEngine *p_engine, int32_t p_fixture_i
 		fix.went_to_penalties = p_engine->did_go_to_penalties();
 		fix.home_penalty_score = p_engine->get_home_penalty_score();
 		fix.away_penalty_score = p_engine->get_away_penalty_score();
-		_populate_fixture_goal_events(fix);
+
+		fix.events.clear();
+		Array engine_events = p_engine->get_match_events();
+		for (int ei = 0; ei < engine_events.size(); ++ei) {
+			if (engine_events[ei].get_type() != Variant::DICTIONARY) continue;
+			Dictionary ev_d = engine_events[ei];
+			String ev_type = String(ev_d.get("type", "")).to_lower();
+			if (ev_type != "goal") continue;
+			MatchEventRecord fe;
+			fe.minute = std::max(1, static_cast<int>(ev_d.get("minute", 1)));
+			bool ev_is_home = bool(ev_d.get("is_home", true));
+			fe.club_id = ev_is_home ? fix.home_club_id : fix.away_club_id;
+			fe.player_id = -1;
+			fe.player_name = String(ev_d.get("player_name", "Scorer")).utf8().get_data();
+			fe.assist_player_name = String(ev_d.get("assist_name", "")).utf8().get_data();
+			fe.type = "GOAL";
+			fix.events.push_back(fe);
+		}
 
 		bool is_user_home = (fix.home_club_id == _managed_club_id);
 		int user_goals = is_user_home ? home_score : away_score;
@@ -3344,6 +3733,7 @@ bool CareerState::commit_match_result(MatchEngine *p_engine, int32_t p_fixture_i
 	if (!committed) return false;
 
 	_recalculate_standings();
+	_advance_ucl_knockout_if_ready();
 	emit_signal("standings_updated");
 	emit_signal("balance_changed", _finances.total_balance, _finances.transfer_budget, _finances.wage_budget);
 	return true;
@@ -3780,6 +4170,7 @@ bool CareerState::save_career(const String &p_slot_name) {
 		for (const auto &c : _youth_academy->GetCoaches()) {
 			Dictionary cd;
 			cd["name"] = String(c.name.c_str());
+			cd["age"] = c.age;
 			cd["coaching_skill"] = c.coachingSkill;
 			cd["weekly_salary"] = c.weeklySalary;
 			cd["specialty"] = String(c.specialty.c_str());
@@ -4161,9 +4552,10 @@ bool CareerState::load_career(const String &p_slot_name) {
 				Dictionary cd = coaches_arr[k];
 				Coach c;
 				c.name = String(cd.get("name", "Coach")).utf8().get_data();
+				c.age = cd.get("age", 40);
 				c.coachingSkill = cd.get("coaching_skill", 70);
 				c.weeklySalary = cd.get("weekly_salary", 3000.0);
-				c.specialty = String(cd.get("specialty", "General")).utf8().get_data();
+				c.specialty = String(cd.get("specialty", "Technical")).utf8().get_data();
 				_youth_academy->HireCoach(c);
 			}
 		}

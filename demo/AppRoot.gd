@@ -15,6 +15,9 @@ var _unsaved_dialog: ConfirmationDialog
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var ui_theme_script := load("res://UITheme.gd")
+	if ui_theme_script != null:
+		theme = ui_theme_script.call("build_app_theme")
 
 	career_state = CareerState.new()
 	career_state.name = "CareerState"

@@ -16,6 +16,8 @@ var _formations_cache: Dictionary = {}
 var _header_title: Label
 var _team_ovr_pill: Label
 var _formation_pill: Label
+var _formation_btn: Button
+var _formation_popup: PopupMenu
 var _avg_cond_pill: Label
 var _selection_banner: Label
 var _pitch_canvas: Control
@@ -216,6 +218,19 @@ func _ensure_ui_built() -> void:
 	tb_hbox.add_theme_constant_override("separation", 10)
 	toolbar.add_child(tb_hbox)
 
+	_formation_btn = Button.new()
+	_formation_btn.name = "FormationActionButton"
+	_formation_btn.text = "Formation"
+	_formation_btn.focus_mode = Control.FOCUS_NONE
+	_style_btn(_formation_btn, Color(0.08, 0.24, 0.42, 0.95), Color(0.20, 0.46, 0.75, 0.85))
+	_formation_btn.pressed.connect(_on_formation_button_pressed)
+	tb_hbox.add_child(_formation_btn)
+
+	_formation_popup = PopupMenu.new()
+	_formation_popup.name = "FormationPopup"
+	_formation_popup.id_pressed.connect(_on_formation_selected_id)
+	add_child(_formation_popup)
+
 	_selection_banner = Label.new()
 	_selection_banner.text = ""
 	_selection_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -409,9 +424,11 @@ func refresh_squad() -> void:
 		_selection_banner.text = "Injured: %s" % ", ".join(injured_active_names)
 	else:
 		_selection_banner.add_theme_color_override("font_color", Color(0.75, 0.84, 0.95))
-		_selection_banner.text = "Manage your squad here."
+		_selection_banner.text = ""
 
 	# Clear old children
+	if _pitch_slots_layer == null or _bench_vbox == null or _reserves_vbox == null:
+		return
 	for c in _pitch_slots_layer.get_children():
 		c.queue_free()
 	for c in _bench_vbox.get_children():
@@ -673,3 +690,33 @@ func _style_btn(btn: Button, bg: Color, border: Color, fg: Color = Color.WHITE) 
 	btn.add_theme_stylebox_override("disabled", d)
 	btn.add_theme_color_override("font_color", fg)
 	btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.52, 0.62))
+
+func _on_formation_button_pressed() -> void:
+	if _formation_popup == null or _formation_btn == null:
+		return
+	_formation_popup.clear()
+	var keys: Array = _formations_cache.keys()
+	keys.sort()
+	for i in range(keys.size()):
+		var fname: String = String(keys[i])
+		_formation_popup.add_item(fname, i)
+		_formation_popup.set_item_metadata(i, fname)
+		if fname == _current_formation:
+			_formation_popup.set_item_checked(i, true)
+	var rect := _formation_btn.get_global_rect()
+	_formation_popup.position = Vector2i(int(rect.position.x), int(rect.position.y + rect.size.y))
+	_formation_popup.popup()
+
+func _on_formation_selected_id(id: int) -> void:
+	if _formation_popup == null or not is_instance_valid(career_state):
+		return
+	var idx: int = _formation_popup.get_item_index(id)
+	if idx < 0:
+		return
+	var selected_form: String = String(_formation_popup.get_item_metadata(idx))
+	if selected_form.is_empty():
+		return
+	var cid: int = career_state.get_managed_club_id()
+	if career_state.set_club_tactics(cid, { "formation": selected_form }):
+		_current_formation = selected_form
+		refresh_squad()

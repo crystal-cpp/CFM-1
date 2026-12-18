@@ -11,6 +11,7 @@ struct Coach {
     int coachingSkill;
     double weeklySalary;
     std::string specialty;
+    int age = 40;
 };
 
 class YouthAcademy {
@@ -33,13 +34,22 @@ public:
         youthRoster.push_back(player);
     }
 
-    // Weekly training tick: grants attribute XP scaled by coaches & facility level without aging
+    // Weekly training tick: grants field-specific attribute XP scaled by Coach Skill & facility level without aging
     void ProcessWeeklyTraining() {
-        int avgCoachSkill = GetAverageCoachSkill();
-        int statBoost = std::max(1, (avgCoachSkill / 25) + (FacilityLevel - 1));
-        for (auto& player : youthRoster) {
-            if (player) {
-                player->ApplyTrainingXP(statBoost * 35);
+        if (coaches.empty()) {
+            int baselineXP = std::max(15, 15 + (FacilityLevel - 1) * 10);
+            for (auto& player : youthRoster) {
+                if (player) {
+                    player->ApplyTrainingXP(baselineXP);
+                }
+            }
+            return;
+        }
+        for (const auto& c : coaches) {
+            int xp = std::max(10, (c.coachingSkill / 2) + (FacilityLevel - 1) * 12);
+            for (auto& player : youthRoster) {
+                if (!player) continue;
+                player->ApplyFieldTrainingXP(xp, c.specialty);
             }
         }
     }

@@ -523,9 +523,8 @@ func refresh_schedule() -> void:
 		var is_home: bool = bool(next_fix.get("is_home", true))
 		var opp: String = String(next_fix.get("away_club_name", "Opponent")) if is_home else String(next_fix.get("home_club_name", "Opponent"))
 		var tag: String = "Friendly" if bool(next_fix.get("is_friendly", false)) else ("MD %d" % int(next_fix.get("matchday", 1)))
-		var proj: Dictionary = _project_squad_readiness_for_fixture(next_fix)
-		_next_match_pill.text = "Next: %s %s %s · XI ~%d%%" % [tag, "vs" if is_home else "@", opp, int(proj["projected_xi_stamina"])]
-		_next_match_pill.tooltip_text = "Next (%s): %s %s (%s)\nIn %d day(s) · Projected XI Fitness: %d%% · Cleared: %d · Still Out: %d" % [tag, "vs" if is_home else "@", opp, String(next_fix.get("date_iso", "")), int(proj["days_until"]), int(proj["projected_xi_stamina"]), (proj["cleared_names"] as Array).size(), (proj["ruled_out_names"] as Array).size()]
+		_next_match_pill.text = "Next: %s %s %s" % [tag, "vs" if is_home else "@", opp]
+		_next_match_pill.tooltip_text = "Next (%s): %s %s (%s)" % [tag, "vs" if is_home else "@", opp, String(next_fix.get("date_iso", ""))]
 		_sim_next_btn.disabled = false
 		_play_next_btn.disabled = false
 	_rebuild_round_dropdown()
@@ -776,15 +775,6 @@ func _create_fixture_card(fix: Dictionary, is_next_match: bool) -> PanelContaine
 	else:
 		hbox.add_child(_create_badge("UPCOMING", Color(0.16, 0.24, 0.38), Color(0.65, 0.78, 0.92)))
 
-	if not played and is_user:
-		var proj: Dictionary = _project_squad_readiness_for_fixture(fix)
-		var out_cnt: int = (proj["ruled_out_names"] as Array).size()
-		var proj_fit: int = int(proj["projected_xi_stamina"])
-		var rec_label: String = "XI ~%d%%" % proj_fit if out_cnt == 0 else "XI ~%d%% · %d OUT" % [proj_fit, out_cnt]
-		var rec_bg := Color(0.62, 0.22, 0.26) if out_cnt > 0 else (Color(0.55, 0.42, 0.12) if proj_fit < 85 else Color(0.08, 0.42, 0.32))
-		var rec_fg := Color(1.0, 0.78, 0.80) if out_cnt > 0 else (Color(1.0, 0.88, 0.40) if proj_fit < 85 else Color(0.45, 1.0, 0.75))
-		hbox.add_child(_create_badge(rec_label, rec_bg, rec_fg))
-
 	var inspect_btn := Button.new()
 	inspect_btn.text = "Report" if played else "Details"
 	inspect_btn.focus_mode = Control.FOCUS_NONE
@@ -859,27 +849,42 @@ func _open_fixture_detail_modal(fixture_id: int) -> void:
 				ev_lbl.add_theme_font_size_override("font_size", 12)
 				_detail_events_vbox.add_child(ev_lbl)
 	else:
-		var preview_lbl := Label.new()
-		preview_lbl.text = "Formations: %s (%s) vs %s (%s)\nStatus: Scheduled — advance calendar or launch matchday to play." % [
-			home_name, String(det.get("home_formation", "4-3-3")),
-			away_name, String(det.get("away_formation", "4-3-3"))
-		]
-		preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		preview_lbl.add_theme_color_override("font_color", Color(0.80, 0.88, 0.96))
-		preview_lbl.add_theme_font_size_override("font_size", 12)
-		_detail_events_vbox.add_child(preview_lbl)
+		var managed_id: int = career_state.get_managed_club_id()
+		var home_id: int = int(det.get("home_club_id", -1))
+		var away_id: int = int(det.get("away_club_id", -1))
+		var user_is_home: bool = (home_id == managed_id)
+		var user_is_away: bool = (away_id == managed_id)
+		var opp_id: int = away_id if user_is_home else (home_id if user_is_away else away_id)
+		var opp_name: String = away_name if user_is_home else (home_name if user_is_away else away_name)
+		var opp_form: String = String(det.get("away_formation", "4-3-3")) if (user_is_home or not user_is_away) else String(det.get("home_formation", "4-3-3"))
+		var opp_ovr: int = int(det.get("away_ovr", 75)) if (user_is_home or not user_is_away) else int(det.get("home_ovr", 75))
+		var opp_info: Dictionary = career_state.get_club_info(opp_id) if opp_id > 0 else {}
+		var opp_league: String = String(opp_info.get("league", String(det.get("competition", ""))))
+		var opp_stadium: String = String(opp_info.get("stadium", String(det.get("stadium", ""))))
+		var context_str: String = "HOME FIXTURE" if user_is_home else ("AWAY FIXTURE" if user_is_away else "NEUTRAL / LEAGUE FIXTURE")
 
-		var proj: Dictionary = _project_squad_readiness_for_fixture(det)
-		var rec_lbl := Label.new()
-		var cleared: Array = proj["cleared_names"]
-		var ruled_out: Array = proj["ruled_out_names"]
-		var cleared_str: String = ", ".join(PackedStringArray(cleared)) if not cleared.is_empty() else "None"
-		var out_str: String = ", ".join(PackedStringArray(ruled_out)) if not ruled_out.is_empty() else "None"
-		rec_lbl.text = "\nSquad Recovery Projection (%d day(s) out · ~%d%%/day):\n• Projected Starting XI Stamina: %d%%\n• Cleared by Kickoff: %s\n• Still Ruled Out: %s" % [int(proj["days_until"]), int(round(float(proj["recovery_rate"]) * 100.0)), int(proj["projected_xi_stamina"]), cleared_str, out_str]
-		rec_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		rec_lbl.add_theme_color_override("font_color", Color(0.55, 0.92, 0.76) if ruled_out.is_empty() else Color(1.0, 0.78, 0.42))
-		rec_lbl.add_theme_font_size_override("font_size", 12)
-		_detail_events_vbox.add_child(rec_lbl)
+		var opp_hdr := Label.new()
+		opp_hdr.name = "OpponentFocusHeader"
+		opp_hdr.text = "OPPONENT SCOUTING • %s (%s)" % [opp_name.to_upper(), context_str]
+		opp_hdr.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
+		opp_hdr.add_theme_font_size_override("font_size", 13)
+		_detail_events_vbox.add_child(opp_hdr)
+
+		var opp_details := Label.new()
+		opp_details.name = "OpponentScoutingDetails"
+		opp_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		opp_details.text = "Club: %s\nCompetition / League: %s\nHome Ground: %s\nExpected Formation: %s   |   Club OVR: %d\nMatchday Venue: %s (%s)" % [
+			opp_name,
+			opp_league,
+			opp_stadium if not opp_stadium.is_empty() else "Club Stadium",
+			opp_form,
+			opp_ovr,
+			String(det.get("stadium", "")),
+			"Home" if user_is_home else ("Away" if user_is_away else "Neutral")
+		]
+		opp_details.add_theme_color_override("font_color", Color(0.84, 0.90, 0.98))
+		opp_details.add_theme_font_size_override("font_size", 12)
+		_detail_events_vbox.add_child(opp_details)
 
 	var next_fix: Dictionary = career_state.get_next_fixture()
 	_detail_action_btn.visible = (not played and int(next_fix.get("fixture_id", -1)) == fixture_id)

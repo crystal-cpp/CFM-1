@@ -686,7 +686,7 @@ func _build_ucl_tab(parent: Control) -> void:
 	left_vb.add_child(ucl_hdr)
 
 	var ucl_title := Label.new()
-	ucl_title.text = "⭐ UEFA CHAMPIONS LEAGUE — LEAGUE PHASE (36 CLUBS)"
+	ucl_title.text = "⭐ UEFA CHAMPIONS LEAGUE 2006/07 — GROUP STAGE (32 CLUBS)"
 	ucl_title.add_theme_color_override("font_color", Color(0.45, 0.78, 1.0))
 	ucl_title.add_theme_font_size_override("font_size", 14)
 	ucl_hdr.add_child(ucl_title)
@@ -694,9 +694,8 @@ func _build_ucl_tab(parent: Control) -> void:
 	var ucl_legend := HBoxContainer.new()
 	ucl_legend.add_theme_constant_override("separation", 14)
 	left_vb.add_child(ucl_legend)
-	ucl_legend.add_child(_make_legend_dot(Color(0.15, 0.88, 0.52), "1–8: Round of 16"))
-	ucl_legend.add_child(_make_legend_dot(Color(0.28, 0.62, 0.98), "9–24: Knockout Play-offs"))
-	ucl_legend.add_child(_make_legend_dot(Color(0.92, 0.26, 0.30), "25–36: Eliminated"))
+	ucl_legend.add_child(_make_legend_dot(Color(0.15, 0.88, 0.52), "1–2: Round of 16"))
+	ucl_legend.add_child(_make_legend_dot(Color(0.92, 0.26, 0.30), "3–4: Eliminated"))
 
 	# UCL Header Row
 	var hdr_row := HBoxContainer.new()
@@ -929,8 +928,71 @@ func _refresh_ucl_view() -> void:
 	for child in _ucl_standings_vbox.get_children():
 		child.queue_free()
 
-	var ucl_clubs: Array[Dictionary] = _get_ucl_clubs()
 	var managed_name: String = _get_managed_club_name().to_lower()
+	if is_instance_valid(career_state) and career_state.is_career_active() and career_state.has_method("get_ucl_group_standings"):
+		var groups: Variant = career_state.call("get_ucl_group_standings")
+		if groups is Array and not (groups as Array).is_empty():
+			for grp_v in (groups as Array):
+				var grp: Dictionary = grp_v
+				var g_hdr := Label.new()
+				g_hdr.text = String(grp.get("group_name", "Group")).to_upper()
+				g_hdr.add_theme_color_override("font_color", Color(0.45, 0.78, 1.0))
+				g_hdr.add_theme_font_size_override("font_size", 12)
+				_ucl_standings_vbox.add_child(g_hdr)
+
+				var rows: Array = grp.get("rows", [])
+				for i in range(rows.size()):
+					var r: Dictionary = rows[i]
+					var pos: int = int(r.get("rank", i + 1))
+					var c_name: String = String(r.get("club_name", "Club"))
+					var is_managed: bool = (not managed_name.is_empty() and c_name.to_lower() == managed_name)
+					var zone_col := Color(0.15, 0.88, 0.52, 0.95) if pos <= 2 else Color(0.92, 0.26, 0.30, 0.95)
+
+					var row_pc := PanelContainer.new()
+					var st := StyleBoxFlat.new()
+					if is_managed:
+						st.bg_color = Color(0.08, 0.28, 0.20, 0.88)
+						st.border_color = Color(0.18, 0.92, 0.58, 0.95)
+						st.set_border_width_all(1)
+					else:
+						st.bg_color = Color(0.042, 0.060, 0.098, 0.85) if (i % 2 == 0) else Color(0.036, 0.052, 0.084, 0.85)
+					st.set_corner_radius_all(4)
+					st.content_margin_left = 4
+					st.content_margin_right = 6
+					st.content_margin_top = 3
+					st.content_margin_bottom = 3
+					row_pc.add_theme_stylebox_override("panel", st)
+					_ucl_standings_vbox.add_child(row_pc)
+
+					var hb := HBoxContainer.new()
+					hb.add_theme_constant_override("separation", 4)
+					row_pc.add_child(hb)
+
+					var strip := ColorRect.new()
+					strip.custom_minimum_size = Vector2(4, 18)
+					strip.color = zone_col
+					hb.add_child(strip)
+
+					hb.add_child(_make_cell(str(pos), 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.85, 0.30) if is_managed else Color.WHITE))
+					var n_lbl := Label.new()
+					n_lbl.text = c_name
+					n_lbl.clip_text = true
+					n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					n_lbl.add_theme_color_override("font_color", Color(0.35, 1.0, 0.72) if is_managed else Color(0.88, 0.93, 0.99))
+					n_lbl.add_theme_font_size_override("font_size", 12)
+					hb.add_child(n_lbl)
+
+					hb.add_child(_make_cell(str(int(r.get("played", 0))), 34, HORIZONTAL_ALIGNMENT_CENTER, Color(0.75, 0.82, 0.92)))
+					hb.add_child(_make_cell(str(int(r.get("won", 0))), 32, HORIZONTAL_ALIGNMENT_CENTER, Color(0.75, 0.82, 0.92)))
+					hb.add_child(_make_cell(str(int(r.get("drawn", 0))), 32, HORIZONTAL_ALIGNMENT_CENTER, Color(0.75, 0.82, 0.92)))
+					hb.add_child(_make_cell(str(int(r.get("lost", 0))), 32, HORIZONTAL_ALIGNMENT_CENTER, Color(0.75, 0.82, 0.92)))
+					var gd: int = int(r.get("gd", 0))
+					hb.add_child(_make_cell(("+%d" % gd) if gd > 0 else str(gd), 40, HORIZONTAL_ALIGNMENT_CENTER, Color(0.75, 0.82, 0.92)))
+					hb.add_child(_make_cell(str(int(r.get("points", 0))), 42, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE))
+			_refresh_ucl_fixtures_only()
+			return
+
+	var ucl_clubs: Array[Dictionary] = _get_ucl_clubs()
 
 	for i in range(ucl_clubs.size()):
 		var entry: Dictionary = ucl_clubs[i]
@@ -1007,7 +1069,16 @@ func _refresh_ucl_view() -> void:
 
 func _refresh_ucl_fixtures_only() -> void:
 	_selected_ucl_md = clampi(_selected_ucl_md, 1, _get_ucl_total_matchdays())
-	_ucl_md_label.text = "Matchday %d" % _selected_ucl_md
+	if _selected_ucl_md <= 6:
+		_ucl_md_label.text = "Group MD %d" % _selected_ucl_md
+	elif _selected_ucl_md <= 8:
+		_ucl_md_label.text = "R16 Leg %d" % (_selected_ucl_md - 6)
+	elif _selected_ucl_md <= 10:
+		_ucl_md_label.text = "QF Leg %d" % (_selected_ucl_md - 8)
+	elif _selected_ucl_md <= 12:
+		_ucl_md_label.text = "SF Leg %d" % (_selected_ucl_md - 10)
+	else:
+		_ucl_md_label.text = "UCL Final"
 	for child in _ucl_fixtures_vbox.get_children():
 		child.queue_free()
 

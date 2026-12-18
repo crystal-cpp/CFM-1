@@ -9,6 +9,7 @@ var career_state: CareerState
 var active_match_context: Dictionary = {}
 var pre_match_view: PreMatchView
 var post_match_modal: PostMatchModal
+var match_conclusion: Control
 var post_match_canvas_layer: CanvasLayer
 var active_fixture_id: int = -1
 var _final_whistle_processed: bool = false
@@ -196,9 +197,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		add_child(test_5g)
 		test_5g.run_all_5g_tests()
 		test_5g.queue_free()
-		get_viewport().set_input_as_handled()
-	elif key_event.keycode == KEY_R and not modal_blocking and not tactics_open:
-		_request_next_match()
 		get_viewport().set_input_as_handled()
 	elif key_event.keycode == KEY_F10:
 		var career_test = CareerRegressionTest.new()
@@ -711,15 +709,24 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 					"minute": int(injury_data.get("minute", 0)),
 				})
 
+		var engine_events: Array = match_engine.get_match_events() if is_instance_valid(match_engine) and match_engine.has_method("get_match_events") else []
+		var engine_potm: Dictionary = match_engine.get_player_of_the_match() if is_instance_valid(match_engine) and match_engine.has_method("get_player_of_the_match") else {}
 		var summary: Dictionary = {
 			"fixture_id": active_fixture_id,
 			"result_committed": committed,
+			"competition": String(active_match_context.get("competition", "Match")),
 			"home_club": String(active_match_context.get("home_club", "Home")),
 			"away_club": String(active_match_context.get("away_club", "Away")),
 			"home_goals": final_home,
 			"away_goals": final_away,
+			"went_to_extra_time": match_engine.did_go_to_extra_time() if is_instance_valid(match_engine) and match_engine.has_method("did_go_to_extra_time") else false,
+			"went_to_penalties": match_engine.did_go_to_penalties() if is_instance_valid(match_engine) and match_engine.has_method("did_go_to_penalties") else false,
+			"home_penalty_score": match_engine.get_home_penalty_score() if is_instance_valid(match_engine) and match_engine.has_method("get_home_penalty_score") else 0,
+			"away_penalty_score": match_engine.get_away_penalty_score() if is_instance_valid(match_engine) and match_engine.has_method("get_away_penalty_score") else 0,
 			"user_is_home": user_is_home,
 			"stats": match_stats,
+			"events": engine_events,
+			"potm": engine_potm,
 			"stamina_report": stamina_report,
 			"bench": active_match_context.get("home_bench", []) if user_is_home else active_match_context.get("away_bench", []),
 			"new_injuries": reported_injuries,
@@ -729,11 +736,27 @@ func _process_final_whistle(final_home: int, final_away: int) -> void:
 		if is_instance_valid(shell):
 			shell.visible = false
 			shell.refresh_all_views()
-		if is_instance_valid(post_match_modal):
+
+		if not is_instance_valid(match_conclusion):
+			var mc_script := load("res://MatchConclusion.gd")
+			if mc_script != null:
+				match_conclusion = mc_script.new()
+				match_conclusion.name = "MatchConclusion"
+				match_conclusion.visible = false
+				if match_conclusion.has_signal("continue_pressed"):
+					match_conclusion.connect("continue_pressed", _on_post_match_continue)
+				if is_instance_valid(post_match_canvas_layer):
+					post_match_canvas_layer.add_child(match_conclusion)
+				else:
+					add_child(match_conclusion)
+
+		if is_instance_valid(match_conclusion) and match_conclusion.has_method("show_conclusion"):
+			match_conclusion.call("show_conclusion", summary)
+		elif is_instance_valid(post_match_modal):
 			post_match_modal.show_report(summary)
 			post_match_modal.visible = true
 		else:
-			push_error("MatchScene: PostMatchModal is not available; the career result was committed but no report can be shown.")
+			push_error("MatchScene: MatchConclusion is not available; the career result was committed but no report can be shown.")
 		return
 
 	if hud and hud.has_method("show_fulltime_summary"):

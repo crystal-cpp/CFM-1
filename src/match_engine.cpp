@@ -173,6 +173,8 @@ void MatchEngine::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_player_stamina"), &MatchEngine::get_player_stamina);
     ClassDB::bind_method(D_METHOD("get_ball_position"), &MatchEngine::get_ball_position);
     ClassDB::bind_method(D_METHOD("get_match_stats"), &MatchEngine::get_match_stats);
+    ClassDB::bind_method(D_METHOD("get_match_events"), &MatchEngine::get_match_events);
+    ClassDB::bind_method(D_METHOD("get_player_of_the_match"), &MatchEngine::get_player_of_the_match);
     ClassDB::bind_method(D_METHOD("get_restart_state"), &MatchEngine::get_restart_state);
     ClassDB::bind_method(D_METHOD("is_restart_active"), &MatchEngine::is_restart_active);
     ClassDB::bind_method(D_METHOD("is_restart_indirect"), &MatchEngine::is_restart_indirect);
@@ -5795,6 +5797,10 @@ void MatchEngine::start_match() {
     _clear_offside_tracking();
     restart_is_indirect = false;
     match_injuries.clear();
+    logged_events.clear();
+    player_contributions.clear();
+    last_home_passer_name = "";
+    last_away_passer_name = "";
     for (SimPlayer& p : sim_players) {
         p.yellow_cards = 0;
         p.is_sent_off = false;
@@ -5971,7 +5977,114 @@ void MatchEngine::_log_event(const String& p_type, bool p_is_home, const String&
             et_second_half_stoppage_events++;
         }
     }
+
+    AuthoritativeMatchEvent ev;
+    ev.minute = std::max(1, current_minute);
+    ev.type = p_type;
+    ev.is_home = p_is_home;
+    ev.player_name = p_player_name;
+    ev.description = p_desc;
+
+    const std::string p_key = std::string(p_is_home ? "H:" : "A:") + p_player_name.utf8().get_data();
+    if (p_type == "pass" || p_type == "through_ball") {
+        if (p_is_home) last_home_passer_name = p_player_name;
+        else last_away_passer_name = p_player_name;
+        player_contributions[p_key].passes++;
+    } else if (p_type == "goal") {
+        player_contributions[p_key].goals++;
+        const String& cand_assist = p_is_home ? last_home_passer_name : last_away_passer_name;
+        if (!cand_assist.is_empty() && cand_assist != p_player_name && cand_assist != "Referee") {
+            ev.assist_name = cand_assist;
+            const std::string a_key = std::string(p_is_home ? "H:" : "A:") + cand_assist.utf8().get_data();
+            player_contributions[a_key].assists++;
+        }
+        if (p_is_home) last_home_passer_name = "";
+        else last_away_passer_name = "";
+    } else if (p_type == "save" || p_type == "chance_saved" || p_type == "gk_rush_catch" || p_type == "gk_rush_clear") {
+        player_contributions[p_key].saves++;
+    } else if (p_type == "tackle") {
+        player_contributions[p_key].tackles++;
+    } else if (p_type == "interception") {
+        player_contributions[p_key].interceptions++;
+    } else if (p_type == "shot_blocked") {
+        player_contributions[p_key].blocks++;
+    } else if (p_type == "yellow_card") {
+        player_contributions[p_key].yellow_cards++;
+    } else if (p_type == "red_card") {
+        player_contributions[p_key].red_cards++;
+    }
+
+    logged_events.push_back(ev);
     emit_signal("match_event_logged", current_minute, p_type, p_is_home, p_player_name, p_desc);
+}
+
+Array MatchEngine::get_match_events() const {
+    Array arr;
+    for (const auto& ev : logged_events) {
+        Dictionary d;
+        d["minute"] = ev.minute;
+        d["type"] = ev.type;
+        d["is_home"] = ev.is_home;
+        d["player_name"] = ev.player_name;
+        d["assist_name"] = ev.assist_name;
+        d["description"] = ev.description;
+        arr.append(d);
+    }
+    return arr;
+}
+
+Dictionary MatchEngine::get_player_of_the_match() const {
+    int best_idx = -1;
+    double best_score = -1e9;
+    PlayerContribution best_c;
+
+    for (size_t i = 0; i < sim_players.size(); ++i) {
+        const SimPlayer& sp = sim_players[i];
+        const std::string p_key = std::string(sp.is_home ? "H:" : "A:") + sp.name.utf8().get_data();
+        PlayerContribution c;
+        auto it = player_contributions.find(p_key);
+        if (it != player_contributions.end()) {
+            c = it->second;
+        }
+        double score = c.goals * 4.0 + c.assists * 2.5 + c.saves * 1.5 +
+                       c.tackles * 0.8 + c.interceptions * 0.8 + c.blocks * 0.7 +
+                       c.passes * 0.15 - c.yellow_cards * 1.0 - c.red_cards * 3.0;
+        // Winning side & OVR tie-breakers
+        if ((home_score > away_score && sp.is_home) || (away_score > home_score && !sp.is_home)) {
+            score += 0.35;
+        }
+        score += static_cast<double>(sp.ovr) * 0.01;
+        if (score > best_score) {
+            best_score = score;
+            best_idx = static_cast<int>(i);
+            best_c = c;
+        }
+    }
+
+    Dictionary out;
+    if (best_idx >= 0 && best_idx < static_cast<int>(sim_players.size())) {
+        const SimPlayer& sp = sim_players[best_idx];
+        out["name"] = sp.name;
+        out["position"] = sp.role;
+        out["is_home"] = sp.is_home;
+        out["club_name"] = sp.is_home ? home_club_name : away_club_name;
+        out["rating"] = std::clamp(6.0 + best_score * 0.35, 6.0, 10.0);
+        out["goals"] = best_c.goals;
+        out["assists"] = best_c.assists;
+        out["saves"] = best_c.saves;
+        out["tackles"] = best_c.tackles;
+        out["interceptions"] = best_c.interceptions;
+        out["blocks"] = best_c.blocks;
+        out["passes"] = best_c.passes;
+        String basis = String("Goals: ") + String::num_int64(best_c.goals) +
+                       ", Assists: " + String::num_int64(best_c.assists) +
+                       ", Saves: " + String::num_int64(best_c.saves) +
+                       ", Tackles/Int/Blk: " + String::num_int64(best_c.tackles) + "/" +
+                       String::num_int64(best_c.interceptions) + "/" + String::num_int64(best_c.blocks) +
+                       ", Key Passes: " + String::num_int64(best_c.passes);
+        out["basis"] = basis;
+    }
+    return out;
 }
 
 void MatchEngine::_trigger_halftime() {

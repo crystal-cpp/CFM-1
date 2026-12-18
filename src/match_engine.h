@@ -346,6 +346,8 @@ public:
     PackedFloat32Array get_player_stamina() const;
     Vector2 get_ball_position() const;
     Dictionary get_match_stats() const;
+    Array get_match_events() const;
+    Dictionary get_player_of_the_match() const;
     int get_restart_state() const { return restart_state; }
     bool is_restart_active() const { return restart_state != RESTART_NONE; }
     bool is_restart_indirect() const { return restart_is_indirect; }
@@ -542,6 +544,30 @@ private:
     Vector3 pending_interactive_ball_3d;
     bool pending_match_ended_signal = false;
     void _flush_deferred_signals();
+
+    struct AuthoritativeMatchEvent {
+        int minute = 1;
+        String type;
+        bool is_home = true;
+        String player_name;
+        String assist_name;
+        String description;
+    };
+    std::vector<AuthoritativeMatchEvent> logged_events;
+    String last_home_passer_name;
+    String last_away_passer_name;
+    struct PlayerContribution {
+        int goals = 0;
+        int assists = 0;
+        int saves = 0;
+        int tackles = 0;
+        int interceptions = 0;
+        int blocks = 0;
+        int passes = 0;
+        int yellow_cards = 0;
+        int red_cards = 0;
+    };
+    std::unordered_map<std::string, PlayerContribution> player_contributions;
     bool has_user_move_target = false;
     Vector2 user_move_target = Vector2(-1.0f, -1.0f);
     float active_chance_timer = 0.0f;

@@ -14,6 +14,9 @@ var _upgrade_fac_btn: Button
 var _upgrade_acad_btn: Button
 var _scout_btn: Button
 var _coaches_vbox: VBoxContainer
+var _coach_recruit_card: PanelContainer
+var _coach_recruit_vbox: VBoxContainer
+var _recruit_field_filter: String = "ALL"
 var _prospects_vbox: VBoxContainer
 
 func _ready() -> void:
@@ -145,16 +148,18 @@ func _ensure_ui_built() -> void:
 	c_title.add_theme_font_size_override("font_size", 14)
 	coach_hdr.add_child(c_title)
 
-	var hire_btn := Button.new()
-	hire_btn.text = "+ Hire Coach ($4K/wk)"
-	hire_btn.focus_mode = Control.FOCUS_NONE
-	_style_btn(hire_btn, Color(0.06, 0.42, 0.30, 0.95), Color(0.11, 0.82, 0.63, 0.85))
-	hire_btn.pressed.connect(func() -> void:
-		if is_instance_valid(career_state):
-			career_state.hire_youth_coach("Pep Guardiola", 78, 4000.0, "Technical")
-			refresh_youth()
+	var recruit_btn := Button.new()
+	recruit_btn.name = "RecruitCoachButton"
+	recruit_btn.text = "+ Recruit Coach"
+	recruit_btn.focus_mode = Control.FOCUS_NONE
+	_style_btn(recruit_btn, Color(0.06, 0.42, 0.30, 0.95), Color(0.11, 0.82, 0.63, 0.85))
+	recruit_btn.pressed.connect(func() -> void:
+		if _coach_recruit_card != null:
+			_coach_recruit_card.visible = not _coach_recruit_card.visible
+			if _coach_recruit_card.visible:
+				_refresh_coach_candidates()
 	)
-	coach_hdr.add_child(hire_btn)
+	coach_hdr.add_child(recruit_btn)
 
 	_coach_skill_lbl = Label.new()
 	_coach_skill_lbl.add_theme_color_override("font_color", Color(0.82, 0.90, 1.0))
@@ -167,6 +172,47 @@ func _ensure_ui_built() -> void:
 	_coaches_vbox = VBoxContainer.new()
 	_coaches_vbox.add_theme_constant_override("separation", 4)
 	coach_vb.add_child(_coaches_vbox)
+
+	# Dedicated Youth Coach Recruitment Panel (CSV-backed)
+	_coach_recruit_card = _create_card()
+	_coach_recruit_card.name = "CoachRecruitCard"
+	_coach_recruit_card.visible = false
+	vbox.add_child(_coach_recruit_card)
+
+	var rec_vb := VBoxContainer.new()
+	rec_vb.add_theme_constant_override("separation", 8)
+	_coach_recruit_card.add_child(rec_vb)
+
+	var rec_hdr := HBoxContainer.new()
+	rec_hdr.add_theme_constant_override("separation", 6)
+	rec_vb.add_child(rec_hdr)
+
+	var rec_title := Label.new()
+	rec_title.text = "YOUTH COACH RECRUITMENT (MAX 4)"
+	rec_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rec_title.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
+	rec_title.add_theme_font_size_override("font_size", 14)
+	rec_hdr.add_child(rec_title)
+
+	for f_opt in ["ALL", "Technical", "Physical", "Tactical", "Goalkeeping"]:
+		var fb := Button.new()
+		fb.text = f_opt
+		fb.focus_mode = Control.FOCUS_NONE
+		_style_btn(fb, Color(0.08, 0.14, 0.24, 0.92), Color(0.20, 0.34, 0.52, 0.85))
+		fb.pressed.connect(func() -> void:
+			_recruit_field_filter = f_opt
+			_refresh_coach_candidates()
+		)
+		rec_hdr.add_child(fb)
+
+	var rec_scroll := ScrollContainer.new()
+	rec_scroll.custom_minimum_size = Vector2(0, 220)
+	rec_vb.add_child(rec_scroll)
+
+	_coach_recruit_vbox = VBoxContainer.new()
+	_coach_recruit_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_coach_recruit_vbox.add_theme_constant_override("separation", 5)
+	rec_scroll.add_child(_coach_recruit_vbox)
 
 	# Bottom: Academy Prospects Roster
 	var pros_card := _create_card()
@@ -226,9 +272,10 @@ func refresh_youth() -> void:
 		var row := HBoxContainer.new()
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "• %s (%s) — Skill: %d | $%d/wk" % [
+		lbl.text = "• %s (Age %d · %s) — Skill: %d | $%d/wk" % [
 			String(c_dict.get("name", "Coach")),
-			String(c_dict.get("specialty", "General")),
+			int(c_dict.get("age", 40)),
+			String(c_dict.get("specialty", "Technical")),
 			int(c_dict.get("coaching_skill", 70)),
 			int(c_dict.get("weekly_salary", 3000))
 		]
@@ -247,6 +294,9 @@ func refresh_youth() -> void:
 		)
 		row.add_child(fire_btn)
 		_coaches_vbox.add_child(row)
+
+	if _coach_recruit_card != null and _coach_recruit_card.visible:
+		_refresh_coach_candidates()
 
 	for c in _prospects_vbox.get_children():
 		c.queue_free()
@@ -344,3 +394,66 @@ func _style_btn(btn: Button, bg: Color, border: Color) -> void:
 	btn.add_theme_stylebox_override("disabled", d)
 	btn.add_theme_color_override("font_color", Color.WHITE)
 	btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.52, 0.62))
+
+func _refresh_coach_candidates() -> void:
+	if _coach_recruit_vbox == null or not is_instance_valid(career_state):
+		return
+	for ch in _coach_recruit_vbox.get_children():
+		ch.queue_free()
+
+	var candidates: Array = career_state.get_youth_coach_candidates() if career_state.has_method("get_youth_coach_candidates") else []
+	if candidates.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "No coach candidates available (youth_coaches.csv missing or empty)."
+		empty_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.82))
+		_coach_recruit_vbox.add_child(empty_lbl)
+		return
+
+	var info: Dictionary = career_state.get_youth_academy_info()
+	var hired_coaches: Array = info.get("coaches", [])
+	var hired_names: Dictionary = {}
+	for hc in hired_coaches:
+		hired_names[String(hc.get("name", "")).to_lower()] = true
+	var staff_full: bool = (hired_coaches.size() >= 4)
+	var bal: int = career_state.get_total_balance()
+
+	for cand in candidates:
+		var cname: String = String(cand.get("name", ""))
+		var cage: int = int(cand.get("age", 40))
+		var cskill: int = int(cand.get("skill", 50))
+		var cfield: String = String(cand.get("field", "Technical"))
+		var cwage: int = int(cand.get("wage", 3000))
+		if _recruit_field_filter != "ALL" and cfield != _recruit_field_filter:
+			continue
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "%s  |  Age %d  |  %s  |  Skill %d  |  $%d/wk" % [cname, cage, cfield, cskill, cwage]
+		lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+		lbl.add_theme_font_size_override("font_size", 12)
+		row.add_child(lbl)
+
+		var already_hired: bool = hired_names.has(cname.to_lower())
+		var affordable: bool = (bal >= cwage)
+		var hire_btn := Button.new()
+		hire_btn.focus_mode = Control.FOCUS_NONE
+		if already_hired:
+			hire_btn.text = "Hired"
+			hire_btn.disabled = true
+		elif staff_full:
+			hire_btn.text = "Staff Full"
+			hire_btn.disabled = true
+		elif not affordable:
+			hire_btn.text = "Insufficient Funds"
+			hire_btn.disabled = true
+		else:
+			hire_btn.text = "Hire"
+		_style_btn(hire_btn, Color(0.06, 0.42, 0.30, 0.95), Color(0.11, 0.82, 0.63, 0.85))
+		hire_btn.pressed.connect(func() -> void:
+			if career_state.hire_youth_coach(cname, cskill, float(cwage), cfield, cage):
+				refresh_youth()
+		)
+		row.add_child(hire_btn)
+		_coach_recruit_vbox.add_child(row)

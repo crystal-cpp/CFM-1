@@ -207,6 +207,50 @@ public:
         return false;
     }
 
+    bool ApplyFieldTrainingXP(int xpAmount, const std::string &field) {
+        if (Retired || IsInjured() || OVR >= Potential || xpAmount <= 0) return false;
+
+        std::string f = field;
+        for (char &ch : f) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+
+        if (f == "goalkeeping" && Pos != Position::GK) return false;
+        if (f != "goalkeeping" && Pos == Position::GK) return false;
+
+        CurrentXP += xpAmount;
+        int xpNeeded = std::max(100, OVR * 100);
+        if (CurrentXP < xpNeeded) return false;
+
+        CurrentXP -= xpNeeded;
+        if (f == "technical") {
+            Attributes.Dribbling = std::min(99, Attributes.Dribbling + 1);
+            Attributes.Passing = std::min(99, Attributes.Passing + 1);
+            if (Pos == Position::ST || Pos == Position::CF || Pos == Position::LW ||
+                Pos == Position::RW || Pos == Position::CAM) {
+                Attributes.Shooting = std::min(99, Attributes.Shooting + 1);
+            }
+        } else if (f == "physical") {
+            Attributes.Pace = std::min(99, Attributes.Pace + 1);
+            Attributes.Physical = std::min(99, Attributes.Physical + 1);
+            Attributes.Stamina = std::min(99, Attributes.Stamina + 1);
+        } else if (f == "tactical") {
+            Attributes.Defending = std::min(99, Attributes.Defending + 1);
+            Attributes.Passing = std::min(99, Attributes.Passing + 1);
+        } else if (f == "goalkeeping") {
+            // GK slots: Pace->Diving, Shooting->Reflex, Passing->Positioning, Dribbling->Reaction
+            Attributes.Pace = std::min(99, Attributes.Pace + 1);
+            Attributes.Shooting = std::min(99, Attributes.Shooting + 1);
+            Attributes.Passing = std::min(99, Attributes.Passing + 1);
+            Attributes.Dribbling = std::min(99, Attributes.Dribbling + 1);
+        } else {
+            LevelUpAttributes(1);
+        }
+        CalculateOVR();
+        if (OVR > Potential) {
+            OVR = Potential;
+        }
+        return true;
+    }
+
     void SimulateYearlyGrowth() {
         if (Retired) return;
 

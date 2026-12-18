@@ -176,6 +176,8 @@ private:
 	int32_t _compute_starting_xi_ovr(const Team *p_team) const;
 	void _build_ucl_participants();
 	void _generate_ucl_fixtures(int32_t start_year, int32_t &next_fix_id);
+	void _sort_fixtures_chronologically();
+	void _advance_ucl_knockout_if_ready();
 
 	double _stamina_recovery_rate_per_day = DEFAULT_STAMINA_RECOVERY_PER_DAY;
 
@@ -253,6 +255,8 @@ public:
 	int32_t get_total_matchdays(const String &p_competition = "") const;
 	int32_t get_current_matchday() const;
 	TypedArray<Dictionary> get_ucl_participants() const;
+	Array get_ucl_group_standings() const;
+	Dictionary get_ucl_bracket() const;
 	bool is_club_in_ucl(int32_t p_club_id) const;
 
 	// --- Subsystem Read/Write Bridges (Zero Duplicate State) ---
@@ -275,7 +279,8 @@ public:
 	Dictionary get_youth_academy_info() const;
 	bool upgrade_youth_facility();
 	bool upgrade_youth_academy();
-	bool hire_youth_coach(const String &p_name, int32_t p_skill, double p_salary, const String &p_specialty);
+	Array get_youth_coach_candidates() const;
+	bool hire_youth_coach(const String &p_name, int32_t p_skill, double p_salary, const String &p_specialty, int32_t p_age = 40);
 	bool fire_youth_coach(int32_t p_coach_index);
 	Dictionary scout_youth_prospect();
 
