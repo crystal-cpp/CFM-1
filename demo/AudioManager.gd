@@ -25,6 +25,7 @@ var _current_music_track: String = ""
 var _music_tween: Tween
 
 var _atmosphere_player: AudioStreamPlayer
+var _crowd_reaction_player: AudioStreamPlayer
 var _sfx_player: AudioStreamPlayer
 var _commentary_player: AudioStreamPlayer
 
@@ -39,7 +40,9 @@ var _is_muted: bool = false
 var _match_atmosphere_active: bool = false
 var _current_importance: String = "STANDARD"
 var _last_reaction_tag: String = ""
+var _last_crowd_reaction: String = ""
 var _last_commentary_event: String = ""
+var _last_atmosphere_gain: float = 0.0
 var _stream_cache: Dictionary = {}
 
 func _ready() -> void:
@@ -69,6 +72,10 @@ func _create_players() -> void:
 	_atmosphere_player = AudioStreamPlayer.new()
 	_atmosphere_player.bus = BUS_ATMOSPHERE
 	add_child(_atmosphere_player)
+
+	_crowd_reaction_player = AudioStreamPlayer.new()
+	_crowd_reaction_player.bus = BUS_ATMOSPHERE
+	add_child(_crowd_reaction_player)
 
 	_sfx_player = AudioStreamPlayer.new()
 	_sfx_player.bus = BUS_SFX
@@ -232,7 +239,9 @@ func update_match_atmosphere(ball_x_norm: float, is_danger: bool = false, is_lat
 		boost += 0.22
 	if is_late_stage:
 		boost += 0.10
-	_atmosphere_player.volume_db = linear_to_db(clampf(base_gain + boost, 0.15, 1.0))
+	var target_gain: float = clampf(base_gain + boost, 0.15, 1.0)
+	_last_atmosphere_gain = target_gain
+	_atmosphere_player.volume_db = linear_to_db(target_gain)
 
 func stop_match_atmosphere() -> void:
 	_match_atmosphere_active = false
@@ -247,14 +256,23 @@ func play_whistle(is_fulltime: bool = false) -> void:
 
 func play_goal_reaction(is_home_goal: bool) -> void:
 	_last_reaction_tag = "HOME_GOAL" if is_home_goal else "AWAY_GOAL"
+	_last_crowd_reaction = "HOME_ROAR" if is_home_goal else "AWAY_CHEER_HOME_GROAN"
 	var wav_name := "goal_horn_home.wav" if is_home_goal else "goal_away_cheer.wav"
 	var sfx := _load_wav_stream(wav_name, false)
 	if sfx != null:
 		_sfx_player.stream = sfx
 		_sfx_player.play()
+	if _crowd_reaction_player != null:
+		var reaction_wav := "fulltime_win.wav" if is_home_goal else "crowd_foul.wav"
+		var reaction_stream := _load_wav_stream(reaction_wav, false)
+		if reaction_stream != null:
+			_crowd_reaction_player.stream = reaction_stream
+			_crowd_reaction_player.volume_db = 0.0 if is_home_goal else -6.0
+			_crowd_reaction_player.play()
 	play_commentary_cue("GOAL")
 	if _match_atmosphere_active and _atmosphere_player.playing:
-		var peak := 1.0 if is_home_goal else 0.55
+		var peak := 1.0 if is_home_goal else 0.38
+		_last_atmosphere_gain = peak
 		_atmosphere_player.volume_db = linear_to_db(peak)
 
 func play_commentary_cue(event_type: String) -> void:
@@ -264,12 +282,12 @@ func play_commentary_cue(event_type: String) -> void:
 	if cue != null:
 		_commentary_player.stream = cue
 		_commentary_player.play()
-	if upper == "SAVE":
+	if upper == "SAVE" or upper == "CHANCE_SAVED":
 		var save_sfx := _load_wav_stream("crowd_save.wav", false)
 		if save_sfx != null:
 			_sfx_player.stream = save_sfx
 			_sfx_player.play()
-	elif upper == "FOUL" or upper == "YELLOW_CARD" or upper == "RED_CARD":
+	elif upper in ["FOUL", "YELLOW_CARD", "RED_CARD", "DISMISSAL", "PENALTY", "INJURY"]:
 		var foul_sfx := _load_wav_stream("crowd_foul.wav", false)
 		if foul_sfx != null:
 			_sfx_player.stream = foul_sfx
@@ -300,5 +318,7 @@ func get_state_snapshot() -> Dictionary:
 		"match_atmosphere_active": _match_atmosphere_active,
 		"current_importance": _current_importance,
 		"last_reaction_tag": _last_reaction_tag,
-		"last_commentary_event": _last_commentary_event
+		"last_crowd_reaction": _last_crowd_reaction,
+		"last_commentary_event": _last_commentary_event,
+		"last_atmosphere_gain": _last_atmosphere_gain
 	}

@@ -9,6 +9,11 @@ var match_engine: MatchEngine
 var _active_restart_type: int = 0
 var _active_restart_is_home: bool = true
 
+var _top_bar: PanelContainer
+var _top_bar_style: StyleBoxFlat
+var _scoreboard_pulse_tween: Tween
+var _atmosphere_poll_timer: float = 0.0
+
 var _score_label: Label
 var _minute_label: Label
 var _status_pill: Label
@@ -165,9 +170,26 @@ func _format_restart_label(restart_type: int) -> String:
 		5: return "PENALTY"
 		_: return "RESTART"
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_sync_right_panel_geometry()
 	_update_chance_controls()
+	_atmosphere_poll_timer += delta
+	if _atmosphere_poll_timer >= 0.15:
+		_atmosphere_poll_timer = 0.0
+		_update_dynamic_match_atmosphere()
+
+func _update_dynamic_match_atmosphere() -> void:
+	if not is_instance_valid(match_engine) or not match_engine.is_match_active():
+		return
+	var am := get_node_or_null("/root/AudioManager") if is_inside_tree() else null
+	if am == null or not am.has_method("update_match_atmosphere"):
+		return
+	var field_size: Vector2 = match_engine.get_field_size() if match_engine.has_method("get_field_size") else Vector2(1050.0, 680.0)
+	var ball_pos: Vector2 = match_engine.get_ball_position() if match_engine.has_method("get_ball_position") else Vector2(525.0, 340.0)
+	var ball_x_norm: float = clampf(ball_pos.x / maxf(1.0, field_size.x), 0.0, 1.0)
+	var is_danger: bool = match_engine.is_chance_active() if match_engine.has_method("is_chance_active") else false
+	var is_late: bool = (match_engine.get_current_minute() >= 75) if match_engine.has_method("get_current_minute") else false
+	am.call("update_match_atmosphere", ball_x_norm, is_danger, is_late)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if is_tactical_screen_open():
@@ -252,7 +274,8 @@ func _style_hud_btn(btn: Button, bg: Color, border: Color, fg: Color = Color.WHI
 
 func _build_ui() -> void:
 	# 1. TOP HERO SCOREBOARD CARD
-	var top_bar := PanelContainer.new()
+	_top_bar = PanelContainer.new()
+	var top_bar := _top_bar
 	top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	top_bar.offset_left = 16.0
 	top_bar.offset_top = 8.0
@@ -260,7 +283,8 @@ func _build_ui() -> void:
 	top_bar.offset_bottom = 64.0
 	top_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var bar_style := StyleBoxFlat.new()
+	_top_bar_style = StyleBoxFlat.new()
+	var bar_style := _top_bar_style
 	bar_style.bg_color = Color(0.043, 0.063, 0.106, 0.95)
 	bar_style.border_color = Color(0.12, 0.20, 0.32, 0.85)
 	bar_style.set_border_width_all(1)
@@ -946,8 +970,31 @@ func _on_minute_changed(_minute: int) -> void:
 func _on_chance_state_changed(_new_state: int, _ctrl_idx: int) -> void:
 	refresh_all()
 
+func _pulse_scoreboard(is_home_goal: bool) -> void:
+	if _top_bar == null or _top_bar_style == null or not is_inside_tree():
+		return
+	if _scoreboard_pulse_tween != null and _scoreboard_pulse_tween.is_running():
+		_scoreboard_pulse_tween.kill()
+	var pulse_border := Color(0.11, 0.82, 0.63, 1.0) if is_home_goal else Color(1.0, 0.42, 0.42, 0.95)
+	var pulse_bg := Color(0.06, 0.22, 0.18, 0.98) if is_home_goal else Color(0.20, 0.08, 0.11, 0.98)
+	var base_border := Color(0.12, 0.20, 0.32, 0.85)
+	var base_bg := Color(0.043, 0.063, 0.106, 0.95)
+	_top_bar_style.border_color = pulse_border
+	_top_bar_style.bg_color = pulse_bg
+	_top_bar_style.set_border_width_all(2)
+	_scoreboard_pulse_tween = create_tween()
+	_scoreboard_pulse_tween.set_parallel(true)
+	_scoreboard_pulse_tween.tween_property(_top_bar_style, "border_color", base_border, 1.1)
+	_scoreboard_pulse_tween.tween_property(_top_bar_style, "bg_color", base_bg, 1.1)
+	_scoreboard_pulse_tween.set_parallel(false)
+	_scoreboard_pulse_tween.tween_callback(func() -> void:
+		if _top_bar_style != null:
+			_top_bar_style.set_border_width_all(1)
+	)
+
 func _on_goal_scored(home: int, away: int, is_home: bool) -> void:
 	refresh_all()
+	_pulse_scoreboard(is_home)
 	var scorer_side: String = _home_club_name if is_home else _away_club_name
 	show_toast("GOAL! %s SCORES (%d : %d)" % [scorer_side, home, away], 3.0)
 	var am := get_node_or_null("/root/AudioManager") if is_inside_tree() else null
@@ -995,7 +1042,7 @@ func _on_match_event_logged(minute: int, event_type: String, is_home_team: bool,
 	var upper_type: String = event_type.strip_edges().to_upper()
 	var am := get_node_or_null("/root/AudioManager") if is_inside_tree() else null
 	if am != null and am.has_method("play_commentary_cue"):
-		if upper_type in ["SAVE", "CHANCE_SAVED", "FOUL", "YELLOW_CARD", "RED_CARD", "DISMISSAL", "SUBSTITUTION"]:
+		if upper_type in ["SAVE", "CHANCE_SAVED", "FOUL", "YELLOW_CARD", "RED_CARD", "DISMISSAL", "SUBSTITUTION", "PENALTY", "OFFSIDE", "INJURY"]:
 			am.call("play_commentary_cue", "SAVE" if upper_type == "CHANCE_SAVED" else upper_type)
 	if upper_type == "OFFSIDE":
 		show_toast("OFFSIDE! Indirect Free Kick", 2.5)

@@ -354,6 +354,7 @@ func _build_header(parent: Control) -> void:
 	_manager_btn.text = "Manager"
 	_manager_btn.custom_minimum_size = Vector2(92, 32)
 	var audio_btn := Button.new()
+	audio_btn.name = "HeaderAudioButton"
 	var am_init := get_node_or_null("/root/AudioManager")
 	var init_muted: bool = bool(am_init.call("is_muted")) if am_init != null and am_init.has_method("is_muted") else false
 	audio_btn.text = "Muted" if init_muted else "Audio"
@@ -366,6 +367,9 @@ func _build_header(parent: Control) -> void:
 			var next_m: bool = not bool(a.call("is_muted"))
 			a.call("set_muted", next_m)
 			audio_btn.text = "Muted" if next_m else "Audio"
+			var modal_chk := _manager_profile_modal.find_child("ModalMuteCheck", true, false) as CheckBox if _manager_profile_modal != null else null
+			if modal_chk != null:
+				modal_chk.set_pressed_no_signal(next_m)
 	)
 	hbox.add_child(audio_btn)
 	_manager_btn.clip_text = true
@@ -607,13 +611,13 @@ func _build_manager_modal() -> void:
 	_manager_profile_modal.anchor_top = 0.5
 	_manager_profile_modal.anchor_right = 0.5
 	_manager_profile_modal.anchor_bottom = 0.5
-	_manager_profile_modal.offset_left = -210.0
-	_manager_profile_modal.offset_top = -170.0
-	_manager_profile_modal.offset_right = 210.0
-	_manager_profile_modal.offset_bottom = 170.0
+	_manager_profile_modal.offset_left = -220.0
+	_manager_profile_modal.offset_top = -230.0
+	_manager_profile_modal.offset_right = 220.0
+	_manager_profile_modal.offset_bottom = 230.0
 	_manager_profile_modal.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_manager_profile_modal.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_manager_profile_modal.custom_minimum_size = Vector2(420, 320)
+	_manager_profile_modal.custom_minimum_size = Vector2(440, 440)
 	_manager_profile_modal.visible = false
 
 	var modal_style := StyleBoxFlat.new()
@@ -645,6 +649,60 @@ func _build_manager_modal() -> void:
 	details.add_theme_font_size_override("font_size", 13)
 	vb.add_child(details)
 
+	vb.add_child(HSeparator.new())
+
+	var audio_hdr := Label.new()
+	audio_hdr.text = "AUDIO SETTINGS"
+	audio_hdr.add_theme_color_override("font_color", Color(0.11, 0.82, 0.63))
+	audio_hdr.add_theme_font_size_override("font_size", 13)
+	vb.add_child(audio_hdr)
+
+	var am := get_node_or_null("/root/AudioManager")
+	var mute_chk := CheckBox.new()
+	mute_chk.name = "ModalMuteCheck"
+	mute_chk.text = "Mute All Audio"
+	mute_chk.button_pressed = bool(am.call("is_muted")) if am != null and am.has_method("is_muted") else false
+	mute_chk.toggled.connect(func(on: bool) -> void:
+		var a := get_node_or_null("/root/AudioManager")
+		if a != null and a.has_method("set_muted"):
+			a.call("set_muted", on)
+		var hdr_btn := find_child("HeaderAudioButton", true, false) as Button
+		if hdr_btn != null:
+			hdr_btn.text = "Muted" if on else "Audio"
+	)
+	vb.add_child(mute_chk)
+
+	for bus_entry in [
+		{ "bus": "Master", "label": "Master Volume" },
+		{ "bus": "Music", "label": "Music Volume" },
+		{ "bus": "Atmosphere", "label": "Stadium Ambience" },
+		{ "bus": "SFX", "label": "Match SFX" },
+		{ "bus": "Commentary", "label": "Commentary Cues" }
+	]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var lbl := Label.new()
+		lbl.text = String(bus_entry["label"])
+		lbl.custom_minimum_size = Vector2(145, 0)
+		lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+		lbl.add_theme_font_size_override("font_size", 12)
+		row.add_child(lbl)
+		var slider := HSlider.new()
+		var bname: String = String(bus_entry["bus"])
+		slider.name = "BusSlider_" + bname
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.value = float(am.call("get_bus_volume", bname)) if am != null and am.has_method("get_bus_volume") else 0.8
+		slider.value_changed.connect(func(val: float) -> void:
+			var a := get_node_or_null("/root/AudioManager")
+			if a != null and a.has_method("set_bus_volume"):
+				a.call("set_bus_volume", bname, val)
+		)
+		row.add_child(slider)
+		vb.add_child(row)
+
 	var close_btn := Button.new()
 	close_btn.text = "Close"
 	close_btn.custom_minimum_size = Vector2(110, 34)
@@ -673,6 +731,14 @@ func _open_manager_profile() -> void:
 			mgr.get("career_draws", 0),
 			mgr.get("career_losses", 0)
 		]
+	var am := get_node_or_null("/root/AudioManager")
+	var mute_chk := _manager_profile_modal.find_child("ModalMuteCheck", true, false) as CheckBox
+	if mute_chk != null and am != null and am.has_method("is_muted"):
+		mute_chk.set_pressed_no_signal(bool(am.call("is_muted")))
+	for bname in ["Master", "Music", "Atmosphere", "SFX", "Commentary"]:
+		var slider := _manager_profile_modal.find_child("BusSlider_" + bname, true, false) as HSlider
+		if slider != null and am != null and am.has_method("get_bus_volume"):
+			slider.set_value_no_signal(float(am.call("get_bus_volume", bname)))
 	_manager_profile_modal.visible = true
 
 func _build_player_modal() -> void:

@@ -5,6 +5,7 @@ var _failed: int = 0
 var _failures: PackedStringArray = PackedStringArray()
 
 func _initialize() -> void:
+	await process_frame
 	await run_all_5k_tests()
 	quit(1 if _failed > 0 else 0)
 
@@ -31,6 +32,7 @@ func run_all_5k_tests() -> void:
 	_test_match_importance_handoff()
 	await _test_goal_celebration_touchline_run()
 	_test_commentary_token_resolution()
+	_test_cup_importance_and_ui_controls()
 	print("=== Phase 5K Suite Complete: %d passed, %d failed ===" % [_passed, _failed])
 	for f in _failures:
 		print(f)
@@ -57,17 +59,40 @@ func _test_audio_manager_buses_and_controls() -> void:
 	_assert_true(bool(snap.get("match_atmosphere_active", false)), "Match atmosphere active")
 	_assert_eq(String(snap.get("current_importance", "")), "CUP_FINAL", "Match importance tier set to CUP_FINAL")
 
+	am.call("update_match_atmosphere", 0.5, false, false)
+	snap = am.call("get_state_snapshot")
+	var mid_gain: float = float(snap.get("last_atmosphere_gain", 0.0))
+	am.call("update_match_atmosphere", 0.90, true, true)
+	snap = am.call("get_state_snapshot")
+	var peak_gain: float = float(snap.get("last_atmosphere_gain", 0.0))
+	_assert_true(peak_gain >= mid_gain, "Dynamic atmosphere gain scales up in final-third danger/late stage")
+
 	am.call("play_goal_reaction", true)
 	snap = am.call("get_state_snapshot")
 	_assert_eq(String(snap.get("last_reaction_tag", "")), "HOME_GOAL", "Home goal triggers HOME_GOAL reaction")
+	_assert_eq(String(snap.get("last_crowd_reaction", "")), "HOME_ROAR", "Home goal triggers HOME_ROAR crowd reaction")
 
 	am.call("play_goal_reaction", false)
 	snap = am.call("get_state_snapshot")
 	_assert_eq(String(snap.get("last_reaction_tag", "")), "AWAY_GOAL", "Away goal triggers distinct AWAY_GOAL reaction")
+	_assert_eq(String(snap.get("last_crowd_reaction", "")), "AWAY_CHEER_HOME_GROAN", "Away goal triggers AWAY_CHEER_HOME_GROAN crowd reaction")
 
 	am.call("play_fulltime_reaction", 2, 1, true)
 	snap = am.call("get_state_snapshot")
 	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_HOME_WIN", "Fulltime home win reaction triggered")
+
+	am.call("play_fulltime_reaction", 1, 2, true)
+	snap = am.call("get_state_snapshot")
+	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_HOME_LOSS", "Fulltime home loss reaction triggered")
+
+	am.call("play_fulltime_reaction", 1, 1, true)
+	snap = am.call("get_state_snapshot")
+	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_DRAW", "Fulltime draw reaction triggered")
+
+	for ev in ["SAVE", "FOUL", "YELLOW_CARD", "RED_CARD", "SUBSTITUTION", "PENALTY", "OFFSIDE", "INJURY"]:
+		am.call("play_commentary_cue", ev)
+		snap = am.call("get_state_snapshot")
+		_assert_eq(String(snap.get("last_commentary_event", "")), ev, "Commentary cue recorded for %s" % ev)
 
 	am.call("stop_match_atmosphere")
 	am.call("set_bus_volume", "Music", 0.5)
@@ -139,4 +164,35 @@ func _test_commentary_token_resolution() -> void:
 	var last_line: String = String(hud._commentary_history[hud._commentary_history.size() - 1])
 	_assert_true(not last_line.contains("[HOME]") and not last_line.contains("[AWAY]"), "No raw [HOME]/[AWAY] placeholders in commentary: %s" % last_line)
 	_assert_true(last_line.contains("Arsenal FC"), "Commentary resolves home club name: %s" % last_line)
+	hud._on_goal_scored(1, 0, true)
+	_assert_true(hud._top_bar_style != null, "MatchHUD top bar style initialized for scoreboard pulse")
 	hud.queue_free()
+
+func _test_cup_importance_and_ui_controls() -> void:
+	print("\n--- 5. Cup Importance Classifier & CareerShell Per-Bus Controls ---")
+	var career := CareerState.new()
+	var pl_cid: int = 1001
+	for c in career.get_leagues_and_clubs():
+		if String(c.get("club_name", "")) == "Arsenal FC":
+			pl_cid = int(c.get("club_id", 1001))
+			break
+	career.start_new_career(pl_cid, "5K Classifier Tester", 2006)
+	var eng := MatchEngine.new()
+	root.add_child(eng)
+	# Verify ordinary cup round is not CUP_FINAL if fixtures exist, and verify CareerState helper
+	var cs_script: GDScript = load("res://CareerState.gd")
+	if cs_script != null:
+		var cs_gd: Variant = cs_script.new()
+		var cup_r3: Dictionary = cs_gd.call("get_match_importance", { "competition": "FA Cup Round 3", "matchday": 1 })
+		_assert_true(String(cup_r3.get("tier", "")) != "CUP_FINAL", "Ordinary cup round not misclassified as CUP_FINAL")
+	eng.queue_free()
+	career.free()
+
+	var shell_script: GDScript = load("res://CareerShell.gd")
+	var shell: Control = shell_script.new()
+	root.add_child(shell)
+	for bname in ["Master", "Music", "Atmosphere", "SFX", "Commentary"]:
+		var slider := shell.find_child("BusSlider_" + bname, true, false)
+		_assert_true(slider != null, "CareerShell Manager modal has %s volume slider" % bname)
+	_assert_true(shell.find_child("ModalMuteCheck", true, false) != null, "CareerShell Manager modal has Mute All checkbox")
+	shell.queue_free()

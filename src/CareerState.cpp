@@ -1468,11 +1468,21 @@ int32_t CareerState::get_managed_club_league_rank() const {
 }
 
 std::string CareerState::_classify_match_importance(int32_t home_id, int32_t away_id, int32_t matchday, const std::string &competition) const {
-	if (competition.find("Friendly") != std::string::npos || matchday <= 0) {
+	std::string comp_lower = competition;
+	std::transform(comp_lower.begin(), comp_lower.end(), comp_lower.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+	if (comp_lower.find("friendly") != std::string::npos || matchday <= 0) {
 		return "FRIENDLY";
 	}
-	if (competition.find("Final") != std::string::npos || competition.find("Cup") != std::string::npos) {
+	const bool is_knockout_round = (comp_lower.find("semi") != std::string::npos ||
+		comp_lower.find("quarter") != std::string::npos ||
+		comp_lower.find("round of") != std::string::npos);
+	if (comp_lower.find("final") != std::string::npos && !is_knockout_round) {
 		return "CUP_FINAL";
+	}
+	if (is_knockout_round) {
+		return "TOP_CLASH";
 	}
 	auto h_it = _clubs.find(home_id);
 	auto a_it = _clubs.find(away_id);
