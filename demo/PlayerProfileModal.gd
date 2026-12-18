@@ -408,8 +408,8 @@ func open_player(player_id: int, context_mode: String = "SQUAD") -> void:
 
 	var pos_str: String = String(profile.get("position", "CM")).strip_edges().to_upper()
 	var is_gk: bool = bool(profile.get("is_gk", false)) or pos_str == "GK"
-	var keys_to_show: Array[String] = ["diving", "reflex", "positioning", "reaction", "kicking", "physical"] if is_gk else ["pace", "shooting", "passing", "dribbling", "defending", "physical"]
-	var names_to_show: Array[String] = ["Diving", "Reflex", "Positioning", "Reaction", "Kicking", "Physical"] if is_gk else ["Pace (PAC)", "Shooting (SHO)", "Passing (PAS)", "Dribbling (DRI)", "Defending (DEF)", "Physical (PHY)"]
+	var keys_to_show: Array = ["diving", "reflex", "positioning", "reaction", "kicking", "physical"] if is_gk else ["pace", "shooting", "passing", "dribbling", "defending", "physical"]
+	var names_to_show: Array = ["Diving", "Reflex", "Positioning", "Reaction", "Kicking", "Physical"] if is_gk else ["Pace (PAC)", "Shooting (SHO)", "Passing (PAS)", "Dribbling (DRI)", "Defending (DEF)", "Physical (PHY)"]
 	for i in range(mini(6, _attr_name_labels.size())):
 		_attr_name_labels[i].text = names_to_show[i]
 		_attr_value_labels[i].text = str(int(profile.get(keys_to_show[i], 60)))
