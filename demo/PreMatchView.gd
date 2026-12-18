@@ -580,7 +580,7 @@ func _build_fallback_match_context(fixture: Dictionary) -> Dictionary:
 		"importance": {
 			"label": String(fixture.get("match_importance", competition_name.to_upper())),
 			"text_color": Color(0.11, 0.82, 0.63),
-			"description": "%s vs %s • %s" % [home_name, away_name, stadium_name],
+			"description": "%s vs %s | %s" % [home_name, away_name, stadium_name],
 		},
 		"kits": {
 			"home_primary": home_color,
