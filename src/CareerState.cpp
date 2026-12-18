@@ -578,7 +578,7 @@ Dictionary CareerState::prepare_match_context(const Dictionary &p_fixture, const
 	Dictionary imp;
 	imp["label"] = String(fix.get("match_importance", "STANDARD"));
 	imp["text_color"] = Color(0.11, 0.82, 0.63);
-	imp["description"] = home_name + " vs " + away_name + " • " + String(fix.get("stadium", "Stadium"));
+	imp["description"] = home_name + " vs " + away_name + " | " + String(fix.get("stadium", "Stadium"));
 
 	// Resolve fixture HOME/AWAY kits once, independent of which fixture side
 	// the managed club occupies. A collision first falls back to AWAY HOME;
