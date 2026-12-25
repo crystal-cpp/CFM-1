@@ -5,7 +5,7 @@
 **Visual Identity**: Dark-Navy (`#06090E` / `#0B101B`) & Pitch-Green (`#10AC84` / `#1DD1A1`) · Zero-3D UI Architecture · Crisp Football-Management Typography  
 **Verification Policy (user-directed)**: Phases 1–4 retain their historical skipped-verification status. On 2026-12-18, the user explicitly confirmed that **all of Phase 5 is complete and has been verified with no errors**; this supersedes the earlier skip instruction for Phase 5A–5I. Record this as user-confirmed verification, not as an assistant-run test claim. Verification requirements for Phase 6 onward remain active.
 
-**Current Milestone**: **Phase 6A — Club Management, Finances & Board (active; next implementation focus).** On 2026-12-18, the user confirmed that **Phase 5 is fully complete and all Phase 5 work has been verified with no errors**. The latest source commit `95167e2` adds the final Phase 5M/5N deliverables: CSV-backed youth-coach recruitment and persistence, field-specific academy development, 2006/07 UCL group standings and knockout progression, authoritative match events, a dedicated MatchConclusion/POTM screen, schedule and squad refinements, shared UI theme foundations, and Phase 5M/5N regression suites. Phase 5 is closed; do not carry forward earlier 5K/5M/5N audit gaps as open blockers. Phase 6 is now active, beginning with 6A separated financial ledgers, Board confidence/objectives and facility upgrades. Phases 1–4 retain their earlier skipped-verification record; Phase 5 verification is user-confirmed complete. Phase 6 verification remains active.
+**Current Milestone**: **Phase 6A — Club Management, Finances & Board (ACTIVE).** Phase 5A–5N remains closed and user-confirmed complete/verified. The 2026-12-25 repository debug pass corrected the C++23 build flag, AppRoot unsaved-change tracking, and managed-away full-time audio; regression coverage was added for the latter two. Static checks found no malformed active CSV datasets. Runtime/build verification for these corrective changes remains pending. Phase 6B–6D are scheduled, not active. On 2026-12-18, the user confirmed that **Phase 5 is fully complete and all Phase 5 work has been verified with no errors**. The latest source commit `95167e2` adds the final Phase 5M/5N deliverables: CSV-backed youth-coach recruitment and persistence, field-specific academy development, 2006/07 UCL group standings and knockout progression, authoritative match events, a dedicated MatchConclusion/POTM screen, schedule and squad refinements, shared UI theme foundations, and Phase 5M/5N regression suites. Phase 5 is closed; do not carry forward earlier 5K/5M/5N audit gaps as open blockers. Phase 6 is now active, beginning with 6A separated financial ledgers, Board confidence/objectives and facility upgrades. Phases 1–4 retain their earlier skipped-verification record; Phase 5 verification is user-confirmed complete. Phase 6 verification remains active.
 
 ---
 
@@ -23,6 +23,22 @@
 | **Phase 6** | Club Management, Finances, Senior Training, Match Controls & Player Presentation | **In Progress — Phase 6A active** | **6A — CURRENT / ACTIVE:** separated financial ledgers, Board confidence/objectives and facility upgrades. **6B–6D — SCHEDULED:** senior positional training, global typography/player-card system, and remaining match-control/three-Playstyle presentation integration. |
 | **Phase 7** | Dynamic Transfer Market, Search, Reputation & Playstyles | *Scheduled* | **7A–7D** Valuation engine, two-stage fee + wage negotiations, transfer windows, 6-field Transfer Search (`Name`, `Club`, `Age`, `Nationality`, `League`, `Position`) with `Tuesday League` / `11A7` lock gating, AI market transfers, loyalty & reputation; **7E** Exclusive $> 96$ Base OVR (non-academy) 22-Playstyle system; **7F** Mandatory Age-37 retirement & squad turnover pipeline. |
 | **Phase 8** | Full Career Acceptance & Multi-Platform Release | *Scheduled* | Cross-platform desktop + Android verification, save/load integrity stress tests, performance profiling, and zero-3D release packaging. |
+
+## 1A. Repository Debug Follow-up — 2026-12-25
+
+**Scope**: Repository-wide static review of the current source, build configuration, selected regression scripts, and active CSV datasets. This is not a claim that the Windows build or Godot runtime tests were executed.
+
+- **Build configuration**: `SConstruct` now uses `-std=c++23`, matching C++20/C++23 library features used by the source. The pinned `godot-cpp` build scripts were checked for later flag overrides; none were found.
+- **Unsaved-change tracking**: `AppRoot.gd` now marks the career dirty on `balance_changed`, `inbox_updated`, and `standings_updated`, as well as the previously tracked date, squad, tactics, and youth changes.
+- **Managed-away full-time audio**: `AudioManager.gd` now evaluates the score from the managed club's perspective for both HOME and AWAY fixtures.
+- **Regression coverage**: Phase 5K audio regression coverage now includes managed HOME/AWAY win, loss and draw cases. Career regression coverage now checks that finance, inbox and standings updates set the unsaved-change flag.
+- **Static data checks**: 156 unique clubs; 1,716 active 2006 player rows resolving to the club registry; 38 formations with 11 slots and one goalkeeper each; checked CSV row widths are consistent.
+- **Verification still required**: Windows UCRT64 SCons build, Godot 4.7 script/import validation, regression-suite execution, and live save/load + managed-away match checks.
+
+**Corrective implementation commits**: `df73575` (C++23 flag), `10c9034` (dirty tracking), `bf48808` (away-side audio), `9d6d566` (audio regressions), `4eb98f2` (dirty-tracking regressions).
+
+**Phase tracking**: These corrective changes do not advance the roadmap milestone. **Phase 6A remains ACTIVE**; Phase 6B–6D remain scheduled.
+
 
 ---
 
