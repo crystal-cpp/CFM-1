@@ -4,7 +4,7 @@
 
 **Verification Policy (user-directed)**: Phases 1–4 retain their historical skipped-verification status. On 2026-12-18, the user confirmed that **all Phase 5 work is complete and has been verified with no errors**, superseding the earlier Phase 5A–5I skip instruction. This is recorded as user-confirmed verification, not as an assistant-run test claim. Verification requirements for Phase 6 onward remain active.
 
-**Reviewed Source Baseline**: Latest corrective source baseline reviewed on 2026-12-25: `4eb98f2ef4dca48254037f33a7dca5d522d55580` (dirty-tracking regression coverage). Documentation head after this update: `4c3b1e4c4313d239473fddbe1fbcef85c2e06e60`. Phase 5 completion/verification remains user-confirmed (2026-12-18); the 2026-12-25 debug pass is static inspection only and does not claim a local build or runtime test.
+**Reviewed Source Baseline**: Latest corrective source baseline reviewed on 2026-12-25: `4eb98f2ef4dca48254037f33a7dca5d522d55580` (dirty-tracking regression coverage). Phase 5 completion/verification remains user-confirmed (2026-12-18); the 2026-12-25 debug pass is static inspection only and does not claim a local build or runtime test.
 
 **Current Phase**: Phase 6A — Club Management, Finances & Board
 
