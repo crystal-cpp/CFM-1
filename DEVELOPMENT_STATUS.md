@@ -1,6 +1,6 @@
 # CFM-1 Development Status & Engineering Handoff
 
-**Last Updated**: 2026-12-18
+**Last Updated**: 2026-12-25
 
 **Verification Policy (user-directed)**: Phases 1–4 retain their historical skipped-verification status. On 2026-12-18, the user confirmed that **all Phase 5 work is complete and has been verified with no errors**, superseding the earlier Phase 5A–5I skip instruction. This is recorded as user-confirmed verification, not as an assistant-run test claim. Verification requirements for Phase 6 onward remain active.
 
@@ -25,6 +25,28 @@
 - Phase 6A owns separated financial ledgers, Board confidence/objectives, objective rewards and tiered facility upgrades. Phase 6B senior positional training, 6C typography/player-card overhaul and 6D match-control/three-Playstyle presentation remain scheduled.
 
 ---
+
+### Repository Debug Follow-up — 2026-12-25
+
+**Reviewed source baseline**: `main` commit `4eb98f2ef4dca48254037f33a7dca5d522d55580` plus the immediately preceding corrective commits listed below. This was a GitHub source, configuration and CSV audit. No local Godot runtime, MinGW build, or automated regression suite was executed.
+
+- **Build standard corrected**: `SConstruct` previously passed `-std=c++17`, while `src/CareerState.cpp` uses `std::string::contains()` (C++23) and `std::string::ends_with()` (C++20). The project now compiles its extension with `-std=c++23`. The pinned `godot-cpp` SCons/platform scripts were inspected and do not replace this flag. This resolves the source/configuration mismatch; it is not a claim that a build has passed.
+- **Unsaved progress tracking corrected**: `demo/AppRoot.gd::_connect_dirty_tracking()` now listens to `balance_changed`, `inbox_updated`, and `standings_updated` in addition to date, squad, tactics and youth signals. `CareerState::commit_match_result()` emits the standings and balance signals, while `push_inbox_message()` emits the inbox signal; previously these mutations could bypass the Main Menu unsaved-progress prompt.
+- **Away-side full-time reaction corrected**: `AudioManager.play_fulltime_reaction()` now compares the managed team's score with the opponent's score using `user_is_home`, rather than always interpreting the fixture from the home team's perspective.
+- **Regression coverage added**: `Phase5KRegressionTest.gd` now checks victory/defeat audio outcomes for both managed HOME and AWAY fixtures. `CareerRegressionTest.gd` now checks that financial, inbox and standings mutations set AppRoot's dirty flag.
+- **CSV/data checks**: the active club registry has 156 unique club rows; the 2006 player dataset has 1,716 rows with all club names resolving to the registry; all checked CSV rows have consistent widths. The formation dataset contains 38 formations, each with 11 slots and exactly one GK. These were static checks, not historical-data accuracy checks.
+- **CI availability**: no `.github/workflows` files were present in the inspected repository tree, and no push-triggered Actions run was available for the source baseline. There is therefore no CI build/test result to report.
+- **Remaining verification**: run the Windows UCRT64 SCons build and Godot 4.7 regression/runtime checks locally. In particular, verify the managed-away win/loss sound, match result persistence, and that returning to the Main Menu after a match prompts to save.
+
+**Corrective commits**:
+- `df7357536985f43be503b04cfd0f28a6fd947e7b` — C++23 build flag.
+- `10c90344f148b136cec93638d72989d57167e1ee` — AppRoot dirty tracking.
+- `bf488086ae843f71477d98d3d886707de766f427` — away-side full-time result audio.
+- `9d6d56682a6c8435610257dc95136071a03fcf3d` — away-side audio regression tests.
+- `4eb98f2ef4dca48254037f33a7dca5d522d55580` — dirty-tracking regression tests.
+
+---
+
 
 ## Historical Phase 5K Audit — 2026-12-18
 
@@ -78,9 +100,9 @@
 - **5N**: no dedicated `MatchConclusion.gd` scene/script was found. Existing `PostMatchModal` and `CareerState.commit_match_result()` are foundations only; authoritative league/UCL accounting and the complete conclusion flow remain open.
 - **5G–5I**: source implementation is recorded complete, but the previously documented regression-harness, build, migration and live Godot acceptance work remains deferred.
 
-### Build configuration documentation discrepancy
+### Build configuration discrepancy — resolved 2026-12-25
 
-`SConstruct` currently passes `-std=c++17`, while the project documentation describes the extension as C++23. This audit records the discrepancy; it does not change the build configuration or claim a C++23 build.
+The 2026-12-10 audit correctly identified that `SConstruct` passed `-std=c++17` despite the extension using C++20/C++23 standard-library features. The flag was updated to `-std=c++23` in commit `df7357536985f43be503b04cfd0f28a6fd947e7b`. A local build is still required; see the 2026-12-25 repository debug follow-up above.
 
 ---
 
