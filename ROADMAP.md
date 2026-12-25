@@ -5,7 +5,7 @@
 **Visual Identity**: Dark-Navy (`#06090E` / `#0B101B`) & Pitch-Green (`#10AC84` / `#1DD1A1`) · Zero-3D UI Architecture · Crisp Football-Management Typography  
 **Verification Policy (user-directed)**: Phases 1–4 retain their historical skipped-verification status. On 2026-12-18, the user explicitly confirmed that **all of Phase 5 is complete and has been verified with no errors**; this supersedes the earlier skip instruction for Phase 5A–5I. Record this as user-confirmed verification, not as an assistant-run test claim. Verification requirements for Phase 6 onward remain active.
 
-**Current Milestone**: **Phase 6A — Club Management, Finances & Board (ACTIVE).** Phase 5A–5N is closed and user-confirmed complete/verified. The 2026-12-25 repository debug pass corrected the C++23 build flag, unsaved-change tracking, and managed-away full-time audio, with regression coverage added. Static data checks passed; local build/runtime verification remains pending. Phase 6B–6D are scheduled, not active.
+**Current Milestone**: **Phase 6A — Club Management, Finances & Board (ACTIVE).** Phase 5A–5N is closed and user-confirmed complete/verified. The 2026-12-25 repository debug pass corrected the C++23 build flag, unsaved-change tracking, and managed-away full-time audio, with regression coverage added. Static data checks passed; local build/runtime verification remains pending. Phase 6A cannot close until the new build/toolchain recovery and verification exit gate is satisfied. Phase 6B–6D are scheduled, not active.
 
 ---
 
@@ -24,6 +24,24 @@
 | **Phase 7** | Dynamic Transfer Market, Search, Reputation & Playstyles | *Scheduled* | **7A–7D** Valuation engine, two-stage fee + wage negotiations, transfer windows, 6-field Transfer Search (`Name`, `Club`, `Age`, `Nationality`, `League`, `Position`) with `Tuesday League` / `11A7` lock gating, AI market transfers, loyalty & reputation; **7E** Exclusive $> 96$ Base OVR (non-academy) 22-Playstyle system; **7F** Mandatory Age-37 retirement & squad turnover pipeline. |
 | **Phase 8** | Full Career Acceptance & Multi-Platform Release | *Scheduled* | Cross-platform desktop + Android verification, save/load integrity stress tests, performance profiling, and zero-3D release packaging. |
 
+
+
+### Phase 6A Exit Gate — Build/Toolchain Recovery & Full Verification (Antigravity handoff)
+
+Before declaring Phase 6A complete or starting Phase 6B, Antigravity must resolve and verify the current Windows UCRT64 build stall. This is an explicit Phase 6A exit task, not a new feature phase.
+
+- **Observed failure history**: the extension DLL link previously failed because the linker could not find `-lgodot-cpp.windows.template_debug.x86_64`. A dependency-ordering change was then made in `SConstruct` so the extension waits for the `godot-cpp` static-library target.
+- **Current observed state (2026-12-25)**: the build now reaches `Linking Static Library godot-cpp\\bin\\libgodot-cpp.windows.template_debug.x86_64.a ...` and appears stalled. The user reports the terminal is frozen, with 0% CPU and approximately 41 MB RAM. The root cause is **not yet established**; do not assume this is merely a slow first build or that the dependency fix is correct.
+- **Antigravity investigation**:
+  1. Inspect the current `SConstruct`, pinned `godot-cpp` submodule revision, generated build scripts, target graph and actual archiver/linker commands. Confirm the library target is a real dependency and that its output path/name matches the extension link input.
+  2. Reproduce the stall from a clean, documented build state. Capture the full verbose SCons output and identify the exact child process/command that stops progressing (`g++`, `ld`, `ar`, `ranlib`, or another process). Check whether the static archive exists, its size, and whether it is being written.
+  3. Fix the underlying build-graph, toolchain, archive, or stale-artifact issue at its source. Do not paper over it with arbitrary sleeps, manual library renames, deleting the submodule, or changing the pinned dependency without evidence.
+  4. Run a clean Windows UCRT64 build using Godot 4.7 / API 4.7 and GCC 16.1.0. Confirm both `godot-cpp\\bin\\libgodot-cpp.windows.template_debug.x86_64.a` and `demo\\bin\\libfootball.windows.template_debug.x86_64.dll` are successfully produced, and that the extension links without missing-library or undefined-reference errors.
+  5. Run Godot 4.7 project import/script validation and the relevant automated regression suites. Exercise Phase 6A finance ledgers, Board confidence/objectives/rewards, facility upgrade affordability and persistence, plus the 2026-12-25 corrective regressions (dirty-state tracking, managed-away full-time audio, and match-result persistence).
+  6. Record exact commands, tool versions, pass/fail results, remaining warnings and commit IDs in `DEVELOPMENT_STATUS.md`. Do not mark the gate complete until results are observed.
+- **Exit criteria**: reproducible clean SCons build; correct static archive and GDExtension DLL; Godot import/script validation passes; relevant regression and manual Phase 6A acceptance checks pass; Save/Load parity confirmed. Only then close Phase 6A and activate Phase 6B.
+- **Status**: BLOCKED / NOT VERIFIED as of 2026-12-25. The user's terminal observation is recorded; no successful local build or runtime test is claimed.
+
 ## 1A. Repository Debug Follow-up — 2026-12-25
 
 **Scope**: Repository-wide static review of the current source, build configuration, selected regression scripts, and active CSV datasets. This is not a claim that the Windows build or Godot runtime tests were executed.
@@ -37,7 +55,7 @@
 
 **Corrective implementation commits**: `df73575` (C++23 flag), `10c9034` (dirty tracking), `bf48808` (away-side audio), `9d6d566` (audio regressions), `4eb98f2` (dirty-tracking regressions).
 
-**Phase tracking**: These corrective changes do not advance the roadmap milestone. **Phase 6A remains ACTIVE**; Phase 6B–6D remain scheduled.
+**Phase tracking**: These corrective changes do not advance the roadmap milestone. **Phase 6A remains ACTIVE**; its exit gate is blocked by the unresolved UCRT64 static-library linking stall. Phase 6B–6D remain scheduled.
 
 
 ---
