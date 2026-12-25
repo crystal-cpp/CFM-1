@@ -79,15 +79,23 @@ func _test_audio_manager_buses_and_controls() -> void:
 
 	am.call("play_fulltime_reaction", 2, 1, true)
 	snap = am.call("get_state_snapshot")
-	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_HOME_WIN", "Fulltime home win reaction triggered")
+	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_USER_WIN", "Managed home team win triggers victory reaction")
 
 	am.call("play_fulltime_reaction", 1, 2, true)
 	snap = am.call("get_state_snapshot")
-	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_HOME_LOSS", "Fulltime home loss reaction triggered")
+	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_USER_LOSS", "Managed home team loss triggers defeat reaction")
 
-	am.call("play_fulltime_reaction", 1, 1, true)
+	am.call("play_fulltime_reaction", 1, 2, false)
 	snap = am.call("get_state_snapshot")
-	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_DRAW", "Fulltime draw reaction triggered")
+	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_USER_WIN", "Managed away team win triggers victory reaction")
+
+	am.call("play_fulltime_reaction", 2, 1, false)
+	snap = am.call("get_state_snapshot")
+	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_USER_LOSS", "Managed away team loss triggers defeat reaction")
+
+	am.call("play_fulltime_reaction", 1, 1, false)
+	snap = am.call("get_state_snapshot")
+	_assert_eq(String(snap.get("last_reaction_tag", "")), "FULLTIME_DRAW", "Fulltime draw reaction is side-independent")
 
 	for ev in ["SAVE", "FOUL", "YELLOW_CARD", "RED_CARD", "SUBSTITUTION", "PENALTY", "OFFSIDE", "INJURY"]:
 		am.call("play_commentary_cue", ev)
