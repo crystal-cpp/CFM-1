@@ -4,11 +4,11 @@
 
 **Verification Policy (user-directed)**: Phases 1–4 retain their historical skipped-verification status. On 2026-12-18, the user confirmed that **all Phase 5 work is complete and has been verified with no errors**, superseding the earlier Phase 5A–5I skip instruction. This is recorded as user-confirmed verification, not as an assistant-run test claim. Verification requirements for Phase 6 onward remain active.
 
-**Reviewed Source Baseline**: Current `main` head inspected on 2026-12-18: `95167e2ac469f49e7b8fbf23c3c8abdb42f8b6eb` (`Expand career, match, and academy systems`). The latest source update adds the remaining Phase 5M/5N systems and regression harnesses. This was a source/documentation review; Phase 5 verification is recorded from the user's explicit confirmation, not independently run by this audit.
+**Reviewed Source Baseline**: Latest corrective source baseline reviewed on 2026-12-25: `4eb98f2ef4dca48254037f33a7dca5d522d55580` (dirty-tracking regression coverage). Documentation head after this update: `4c3b1e4c4313d239473fddbe1fbcef85c2e06e60`. Phase 5 completion/verification remains user-confirmed (2026-12-18); the 2026-12-25 debug pass is static inspection only and does not claim a local build or runtime test.
 
-**Current Phase**: Phase 6
+**Current Phase**: Phase 6A — Club Management, Finances & Board
 
-**Current Milestone**: **Phase 6A — Club Management, Finances & Board (active).** Phase 5A–5N is complete and user-confirmed verified with no errors (2026-12-18). Latest commit `95167e2` includes CSV-backed youth-coach recruitment and persistence, field-specific academy training, 2006/07 UCL group standings/knockout progression, authoritative match events, dedicated MatchConclusion/POTM, schedule and squad refinements, shared UI theme foundations, and Phase5M/Phase5N regression test scripts. Phase 6A is now the next implementation focus: separated financial ledgers, Board confidence/objectives and facility upgrades. Phase 6B–6D remain scheduled. Phases 1–4 retain their prior skipped-verification record; Phase 6 verification remains active.
+**Current Milestone**: **Phase 6A — Club Management, Finances & Board (active).** Phase 5A–5N is complete and user-confirmed verified with no errors (2026-12-18). Latest commit `95167e2` includes CSV-backed youth-coach recruitment and persistence, field-specific academy training, 2006/07 UCL group standings/knockout progression, authoritative match events, dedicated MatchConclusion/POTM, schedule and squad refinements, shared UI theme foundations, and Phase5M/Phase5N regression test scripts. Phase 6A remains the active implementation milestone: separated financial ledgers, Board confidence/objectives and facility upgrades. Phase 6B–6D remain scheduled. Phases 1–4 retain their prior skipped-verification record; Phase 6 verification remains active.
 
 ## Repository Audit — 2026-12-18 (latest source review)
 
