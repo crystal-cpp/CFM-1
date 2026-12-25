@@ -38,15 +38,15 @@ env.Append(CPPPATH=[
     "godot-cpp/include/godot_cpp"
 ])
 
-SConscript("godot-cpp/SConstruct")
+godot_cpp_env = SConscript("godot-cpp/SConstruct")
+# godot-cpp's SConstruct appends its static library File node to LIBS.
+# Keep that node so SCons can track the real build target and its dependency.
+godot_cpp_library = godot_cpp_env["LIBS"][-1]
 
 
 sources = Glob("src/*.cpp") + Glob("Players_Database/*.cpp")
 
-env.Append(LIBPATH=["godot-cpp/bin"])
-env.Append(LIBS=[
-    f"godot-cpp.{env['platform']}.{env['target']}.x86_64"
-])
+env.Append(LIBS=[godot_cpp_library])
 
 if env["platform"] == "windows":
     target_ext = ".dll"
@@ -65,5 +65,8 @@ library = env.SharedLibrary(
     target=target_path,
     source=sources
 )
+
+# The extension must not link until the godot-cpp static library is complete.
+Depends(library, godot_cpp_library)
 
 Default(library)
