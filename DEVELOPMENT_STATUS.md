@@ -8,7 +8,27 @@
 
 **Current Phase**: Phase 6A — Club Management, Finances & Board
 
-**Current Milestone**: **Phase 6A — Club Management, Finances & Board (active).** Phase 5A–5N is complete and user-confirmed verified with no errors (2026-12-18). Latest commit `95167e2` includes CSV-backed youth-coach recruitment and persistence, field-specific academy training, 2006/07 UCL group standings/knockout progression, authoritative match events, dedicated MatchConclusion/POTM, schedule and squad refinements, shared UI theme foundations, and Phase5M/Phase5N regression test scripts. Phase 6A remains the active implementation milestone: separated financial ledgers, Board confidence/objectives and facility upgrades. Phase 6B–6D remain scheduled. Phases 1–4 retain their prior skipped-verification record; Phase 6 verification remains active.
+**Current Milestone**: **Phase 6A — Club Management, Finances & Board (active).** Phase 5A–5N is complete and user-confirmed verified with no errors (2026-12-18). Latest commit `95167e2` includes CSV-backed youth-coach recruitment and persistence, field-specific academy training, 2006/07 UCL group standings/knockout progression, authoritative match events, dedicated MatchConclusion/POTM, schedule and squad refinements, shared UI theme foundations, and Phase5M/Phase5N regression test scripts. Phase 6A remains the active implementation milestone: separated financial ledgers, Board confidence/objectives and facility upgrades. Its exit gate now explicitly includes recovery and verification of the Windows UCRT64 build; the current godot-cpp static-library link stall is BLOCKED and unresolved. Phase 6B–6D remain scheduled. Phases 1–4 retain their prior skipped-verification record; Phase 6 verification remains active.
+
+
+
+### Phase 6A Exit Gate — Build/Toolchain Recovery (Antigravity handoff; BLOCKED)
+
+**Do not close Phase 6A or begin Phase 6B until this section's exit criteria are met.**
+
+- **Earlier failure**: the extension DLL link failed with `cannot find -lgodot-cpp.windows.template_debug.x86_64`, indicating the expected static library was unavailable at the extension link step.
+- **Attempted correction**: `SConstruct` was changed to capture the `godot-cpp` static-library target and make the extension depend on it (commit `a173c2f436783239a012124172fb1547c6582dce`, as previously reported). This change has not yet been validated by a successful local build.
+- **Latest user observation (2026-12-25)**: SCons reaches `Linking Static Library godot-cpp\\bin\\libgodot-cpp.windows.template_debug.x86_64.a ...` and then appears frozen. The user reports 0% CPU and approximately 41 MB RAM. This is evidence of a stalled process, but does not identify whether the archiver, linker, SCons process, or another child process is responsible.
+- **Current diagnosis**: ROOT CAUSE UNKNOWN. Do not record the dependency-order fix as successful and do not claim that the build is merely taking a long time.
+- **Antigravity tasks**:
+  1. Inspect current `SConstruct`, pinned `godot-cpp` revision, generated SCons scripts and target dependency graph. Verify the static-library target's actual output path/name matches the library requested by the extension linker.
+  2. Reproduce with verbose SCons output; capture the exact command and identify the stalled child process (`g++`, `ld`, `ar`, `ranlib`, etc.). Check process state and whether the archive file exists, grows, or is locked.
+  3. Determine and fix the real cause (build graph, command invocation, toolchain compatibility, archive corruption, stale artifacts, or another evidence-backed cause). Avoid arbitrary sleeps, manual renames, deleting `godot-cpp`, or changing its pinned revision without proof.
+  4. Perform a clean Windows MSYS2 UCRT64 build with GCC 16.1.0, Godot 4.7 and `api_version=4.7`. Confirm successful creation of the `godot-cpp` static archive and `demo/bin/libfootball.windows.template_debug.x86_64.dll`; confirm no missing-library or undefined-reference errors.
+  5. Run Godot project import/script validation and applicable regression tests. Verify Phase 6A finance/Board/objective/facility behavior and persistence, plus dirty-state tracking, managed-away full-time audio, match-result persistence and Save/Load.
+  6. Append exact commands, environment/tool versions, outputs, test results, warnings and fixing commit(s) below. Distinguish automated results from manual checks.
+- **Phase 6A exit criteria**: clean reproducible SCons build; static archive and GDExtension DLL produced; Godot validation and relevant regression tests pass; manual Phase 6A acceptance and Save/Load parity pass. Phase 6B remains scheduled until all criteria pass.
+- **Status**: BLOCKED — no successful local build or runtime/regression run has yet been reported.
 
 ## Repository Audit — 2026-12-18 (latest source review)
 
@@ -36,7 +56,7 @@
 - **Regression coverage added**: `Phase5KRegressionTest.gd` now checks victory/defeat audio outcomes for both managed HOME and AWAY fixtures. `CareerRegressionTest.gd` now checks that financial, inbox and standings mutations set AppRoot's dirty flag.
 - **CSV/data checks**: the active club registry has 156 unique club rows; the 2006 player dataset has 1,716 rows with all club names resolving to the registry; all checked CSV rows have consistent widths. The formation dataset contains 38 formations, each with 11 slots and exactly one GK. These were static checks, not historical-data accuracy checks.
 - **CI availability**: no `.github/workflows` files were present in the inspected repository tree, and no push-triggered Actions run was available for the source baseline. There is therefore no CI build/test result to report.
-- **Remaining verification**: run the Windows UCRT64 SCons build and Godot 4.7 regression/runtime checks locally. In particular, verify the managed-away win/loss sound, match result persistence, and that returning to the Main Menu after a match prompts to save.
+- **Remaining verification**: resolve the Phase 6A UCRT64 static-library linking stall, then run a clean Windows UCRT64 SCons build and Godot 4.7 regression/runtime checks locally. In particular, verify the managed-away win/loss sound, match result persistence, and that returning to the Main Menu after a match prompts to save.
 
 **Corrective commits**:
 - `df7357536985f43be503b04cfd0f28a6fd947e7b` — C++23 build flag.
