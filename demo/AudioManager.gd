@@ -293,15 +293,17 @@ func play_commentary_cue(event_type: String) -> void:
 			_sfx_player.stream = foul_sfx
 			_sfx_player.play()
 
-func play_fulltime_reaction(home_goals: int, away_goals: int, _user_is_home: bool = true) -> void:
+func play_fulltime_reaction(home_goals: int, away_goals: int, user_is_home: bool = true) -> void:
 	play_whistle(true)
+	var user_goals: int = home_goals if user_is_home else away_goals
+	var opponent_goals: int = away_goals if user_is_home else home_goals
 	var wav_name := "fulltime_draw.wav"
-	if home_goals > away_goals:
+	if user_goals > opponent_goals:
 		wav_name = "fulltime_win.wav"
-		_last_reaction_tag = "FULLTIME_HOME_WIN"
-	elif home_goals < away_goals:
+		_last_reaction_tag = "FULLTIME_USER_WIN"
+	elif user_goals < opponent_goals:
 		wav_name = "fulltime_loss.wav"
-		_last_reaction_tag = "FULLTIME_HOME_LOSS"
+		_last_reaction_tag = "FULLTIME_USER_LOSS"
 	else:
 		_last_reaction_tag = "FULLTIME_DRAW"
 	var reaction := _load_wav_stream(wav_name, false)
