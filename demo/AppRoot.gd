@@ -70,6 +70,9 @@ func _ready() -> void:
 
 func _connect_dirty_tracking() -> void:
 	career_state.date_changed.connect(func(_d: String) -> void: _has_unsaved_changes = true)
+	career_state.balance_changed.connect(func(_total: int, _transfer: int, _wage: int) -> void: _has_unsaved_changes = true)
+	career_state.inbox_updated.connect(func(_unread: int) -> void: _has_unsaved_changes = true)
+	career_state.standings_updated.connect(func() -> void: _has_unsaved_changes = true)
 	career_state.squad_updated.connect(func(_c: int) -> void: _has_unsaved_changes = true)
 	career_state.tactics_updated.connect(func(_c: int) -> void: _has_unsaved_changes = true)
 	career_state.youth_updated.connect(func() -> void: _has_unsaved_changes = true)
