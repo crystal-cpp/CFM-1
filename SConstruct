@@ -26,7 +26,7 @@ if env["platform"] == "win32":
     env["platform"] = "windows"
 
 env.Append(CXXFLAGS=[
-    "-std=c++17",
+    "-std=c++23",
     "-DTYPED_METHOD_BIND",
 ])
 
