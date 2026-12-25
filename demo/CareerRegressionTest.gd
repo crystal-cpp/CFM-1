@@ -40,6 +40,7 @@ func run_all_career_tests() -> Dictionary:
 
 	# Phase 3B Tests
 	_test_career_shell_and_navigation_router(career)
+	_test_app_root_dirty_tracking(career)
 
 	# Phase 3C Tests
 	_test_phase_3c_views_and_modal(career)
@@ -328,6 +329,26 @@ func _test_career_shell_and_navigation_router(career: CareerState) -> void:
 	shell._toggle_sidebar() # restore
 
 	shell.queue_free()
+
+func _test_app_root_dirty_tracking(career: CareerState) -> void:
+	print("\n--- AppRoot Unsaved-Changes Signal Coverage ---")
+	var app_root := AppRoot.new()
+	app_root.career_state = career
+	app_root._connect_dirty_tracking()
+
+	app_root._has_unsaved_changes = false
+	career.set_total_balance(career.get_total_balance() + 1)
+	_assert(app_root._has_unsaved_changes, "Financial balance updates mark the career as unsaved")
+
+	app_root._has_unsaved_changes = false
+	career.push_inbox_message("BOARD", "Dirty Tracking Test", "Inbox mutation test")
+	_assert(app_root._has_unsaved_changes, "Inbox updates mark the career as unsaved")
+
+	app_root._has_unsaved_changes = false
+	career.emit_signal("standings_updated")
+	_assert(app_root._has_unsaved_changes, "Standings updates mark the career as unsaved")
+
+	app_root.free()
 
 func _test_phase_3c_views_and_modal(career: CareerState) -> void:
 	print("\n--- 8. Phase 3C: DashboardView, InboxView & Universal Player Modal ---")
